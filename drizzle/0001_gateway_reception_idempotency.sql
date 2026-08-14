@@ -1,0 +1,2 @@
+ALTER TABLE "ttn_gateway_receptions" ADD COLUMN "reception_index" integer NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "ttn_gateway_receptions_uplink_position_uidx" ON "ttn_gateway_receptions" USING btree ("uplink_id","reception_index");
