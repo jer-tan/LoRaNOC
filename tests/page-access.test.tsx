@@ -2,13 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   requireSession: vi.fn(),
+  requireAdmin: vi.fn(),
   listUplinks: vi.fn(),
   listDevices: vi.fn(),
   getStats: vi.fn(),
   getDeviceDetail: vi.fn(),
 }));
 
-vi.mock("@/lib/require-session", () => ({ requireSession: mocks.requireSession }));
+vi.mock("@/lib/require-session", () => ({ requireSession: mocks.requireSession, requireAdmin: mocks.requireAdmin }));
 vi.mock("@/lib/data/telemetry", () => ({
   listUplinks: mocks.listUplinks,
   listDevices: mocks.listDevices,
@@ -22,6 +23,7 @@ vi.mock("next/navigation", async (importOriginal) => {
 });
 
 import DashboardPage from "@/app/(monitor)/page";
+import AccountsPage from "@/app/(monitor)/accounts/page";
 import DevicePage from "@/app/(monitor)/devices/[deviceId]/page";
 import DevicesPage from "@/app/(monitor)/devices/page";
 
@@ -34,6 +36,7 @@ describe("server page authorization", () => {
     mocks.listUplinks.mockResolvedValue(emptyPage);
     mocks.listDevices.mockResolvedValue([]);
     mocks.getStats.mockResolvedValue(stats);
+    mocks.requireAdmin.mockResolvedValue({ user: { id: "admin-1", role: "admin" } });
   });
 
   it("does not query dashboard telemetry when the page session is rejected", async () => {
@@ -57,5 +60,16 @@ describe("server page authorization", () => {
     expect(await DashboardPage({ searchParams: Promise.resolve({}) })).toBeTruthy();
     expect(await DevicesPage()).toBeTruthy();
     expect(await DevicePage({ params: Promise.resolve({ deviceId: "node-1" }) })).toBeTruthy();
+  });
+
+  it("gates the account management page with the administrator check", async () => {
+    mocks.requireAdmin.mockRejectedValueOnce(new Error("REDIRECT:/login"));
+    await expect(AccountsPage()).rejects.toThrow("REDIRECT:/login");
+
+    mocks.requireAdmin.mockRejectedValueOnce(new Error("REDIRECT:/"));
+    await expect(AccountsPage()).rejects.toThrow("REDIRECT:/");
+
+    mocks.requireAdmin.mockResolvedValueOnce({ user: { id: "admin-1", role: "admin" } });
+    expect(await AccountsPage()).toBeTruthy();
   });
 });

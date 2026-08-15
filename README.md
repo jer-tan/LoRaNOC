@@ -32,7 +32,7 @@ There is no in-memory event bus or long-lived process state. Closing the dashboa
 - Next.js App Router, React, TypeScript, and Tailwind CSS
 - Neon PostgreSQL through `@neondatabase/serverless`
 - Drizzle ORM and Drizzle Kit migrations
-- Better Auth with the official Drizzle adapter and database-backed sessions
+- Better Auth with the official Drizzle adapter, admin plugin, roles, and database-backed sessions
 - Zod validation and Lucide icons
 - pnpm and Vercel
 
@@ -78,13 +78,21 @@ There is no in-memory event bus or long-lived process state. Closing the dashboa
    pnpm db:migrate
    ```
 
-5. Create the first account. Temporarily set `AUTH_ALLOW_SIGNUP=true`, start the application, open `/login`, select **Create Account**, then set it back to `false` and restart the app.
+5. Create the first account. Temporarily set `AUTH_ALLOW_SIGNUP=true`, start the application, open `/login`, select **Create Account**, then promote that account to `admin` in the Neon SQL Editor:
+
+   ```sql
+   UPDATE "user"
+   SET "role" = 'admin'
+   WHERE lower("email") = lower('your-email@example.com');
+   ```
+
+   Sign out and back in, verify that **Accounts** appears in the navigation, then set `AUTH_ALLOW_SIGNUP=false` and restart the app.
 
    ```bash
    pnpm dev
    ```
 
-Public signup is enforced on the server by Better Auth's `disableSignUp` option. Hiding the button is not the security control. No credentials or default passwords are shipped.
+Public signup is enforced on the server by Better Auth's `disableSignUp` option. Hiding the button is not the security control. No credentials or default passwords are shipped. Once the first administrator exists, create all subsequent accounts from `/accounts`; there is no need to re-enable public signup.
 
 ## Neon and migrations
 
@@ -95,7 +103,7 @@ Public signup is enforced on the server by Better Auth's `disableSignUp` option.
 
 The checked-in schema includes:
 
-- Better Auth's officially generated `user`, `session`, `account`, `verification`, and `rate_limit` tables.
+- Better Auth's officially generated `user`, `session`, `account`, `verification`, and `rate_limit` tables. The admin plugin adds the official role, ban-state, and impersonation fields.
 - `ttn_uplinks`, including normalized fields, the dedupe key, decoded JSON, and mandatory full `raw_payload` JSONB.
 - `ttn_gateway_receptions`, including every `rx_metadata[]` item and its untouched metadata JSON.
 
@@ -190,10 +198,23 @@ If any telemetry request returns `401`, polling stops and the browser returns to
 | `GET /api/devices` | Better Auth session required |
 | `GET /api/devices/[deviceId]` | Better Auth session required |
 | `GET /api/stats` | Better Auth session required |
+| `GET`, `POST`, `PATCH`, `DELETE /api/admin/users` | Better Auth administrator required |
 | `/`, `/devices`, `/devices/*` | Server-validated Better Auth session required |
+| `/accounts` | Server-validated Better Auth administrator required |
 | `/login` | Public; authenticated users redirect to `/` |
 
-Every telemetry API validates the database-backed session independently. The shared checks in `src/lib/require-session.ts` are the future extension point for Admin, Engineer, and Viewer roles.
+Every telemetry API validates the database-backed session independently. Account administration is independently gated by `requireApiAdmin`, and Better Auth checks the admin permission again when its admin-plugin APIs run. The shared checks in `src/lib/require-session.ts` remain the extension point for future Engineer and Viewer permissions.
+
+## Account roles and management
+
+The Better Auth admin plugin provides two platform roles:
+
+- `admin` — access to all telemetry plus `/accounts`, where the administrator can create users, change roles, and delete users.
+- `user` — access to all authenticated telemetry, devices, gateway metadata, sensor data, and raw TTN requests; no account-management access.
+
+New users created through public registration or the account-management page default to `user` unless an administrator explicitly selects `admin`. The management workflow prevents an administrator from deleting or demoting their own account and prevents deleting or demoting the final administrator. The same last-admin checks also run in Better Auth database hooks as a safeguard around direct admin-plugin mutations.
+
+Account deletion is permanent and cascades to that user's Better Auth sessions and credential account. It does not delete TTN telemetry. Administrators should send temporary passwords through an approved secure channel; passwords and session tokens are never written to application logs.
 
 ## API parameters
 
@@ -212,6 +233,8 @@ Every telemetry API validates the database-backed session independently. The sha
 - Database, Better Auth, and TTN secrets are imported only by server modules and never use `NEXT_PUBLIC_` names.
 - Telemetry pages validate sessions before querying data; telemetry APIs do not rely on middleware.
 - Better Auth registration is disabled by default, sessions are database backed, and auth rate limits are database backed for serverless consistency.
+- Better Auth's admin plugin owns role-aware account mutations. The account page and its API are hidden from regular users and enforced server-side with `403` responses.
+- Account mutations require a same-origin browser request, are validated with Zod, and expose only safe user fields in list responses.
 - Webhook comparison hashes both values before `timingSafeEqual`; secrets are never logged.
 - Request bodies are size limited, known structures are validated with Zod, and unknown TTN fields remain preserved.
 - Drizzle parameterizes device IDs, cursors, and search input. No user input is interpolated into SQL.
@@ -228,7 +251,7 @@ pnpm lint
 pnpm build
 ```
 
-The test suite covers optional TTN structures, arbitrary decoded fields, strongest-gateway selection, multi-gateway ingestion, malformed payloads, dedupe behavior, webhook secrets, machine-only webhook acceptance, authenticated raw payload access, unauthenticated API rejection, page session gates, and polling session expiration detection.
+The test suite covers optional TTN structures, arbitrary decoded fields, strongest-gateway selection, multi-gateway ingestion, malformed payloads, dedupe behavior, webhook secrets, machine-only webhook acceptance, authenticated raw payload access, unauthenticated API rejection, page session gates, account-role authorization, same-origin admin mutations, safe account-list output, and polling session expiration detection.
 
 Database integration requires a configured Neon database. Before production, also run a smoke test with a real Better Auth account and the test-uplink script against the deployed environment.
 

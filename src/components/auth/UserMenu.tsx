@@ -1,12 +1,13 @@
 "use client";
 
-import { ChevronDown, LogOut, UserRound } from "lucide-react";
+import { ChevronDown, LogOut, UsersRound } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { authClient } from "@/lib/auth-client";
 
-export function UserMenu({ name, email }: { name: string; email: string }) {
+export function UserMenu({ name, email, canManageAccounts }: { name: string; email: string; canManageAccounts: boolean }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -39,10 +40,7 @@ export function UserMenu({ name, email }: { name: string; email: string }) {
       </button>
       {open ? (
         <div className="user-popover" role="menu">
-          <button className="menu-item" type="button" role="menuitem" onClick={() => setOpen(false)}>
-            <UserRound size={15} /> Account
-          </button>
-          <div className="menu-divider" />
+          {canManageAccounts ? <><Link className="menu-item" href="/accounts" role="menuitem" onClick={() => setOpen(false)}><UsersRound size={15} /> Manage accounts</Link><div className="menu-divider" /></> : null}
           <button className="menu-item danger" type="button" role="menuitem" onClick={handleSignOut} disabled={busy}>
             <LogOut size={15} /> {busy ? "Signing out…" : "Sign Out"}
           </button>

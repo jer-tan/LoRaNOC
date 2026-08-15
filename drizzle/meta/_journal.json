@@ -15,6 +15,13 @@
       "when": 1786701515531,
       "tag": "0001_gateway_reception_idempotency",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1786767882030,
+      "tag": "0002_plain_skaar",
+      "breakpoints": true
     }
   ]
 }

@@ -12,8 +12,8 @@
   --spectrum-raised: #f7fafb;
   --spectrum-inset: #edf2f3;
   --signal-ink: #16323d;
-  --signal-secondary: #4d646d;
-  --signal-muted: #74878e;
+  --signal-secondary: #3f5963;
+  --signal-muted: #536a73;
   --trace-line: rgba(0, 53, 114, 0.11);
   --trace-strong: rgba(0, 53, 114, 0.2);
   --packet-green: #007f78;
@@ -41,8 +41,8 @@
     --spectrum-raised: #11242a;
     --spectrum-inset: #071319;
     --signal-ink: #edf5f4;
-    --signal-secondary: #afc0c1;
-    --signal-muted: #748b8e;
+    --signal-secondary: #c6d4d4;
+    --signal-muted: #94aaac;
     --brand-heading: #edf5f4;
     --fcri-teal: #55d4c7;
     --trace-line: rgba(195, 224, 221, 0.09);
@@ -118,7 +118,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .fcri-lockup { display: inline-flex; align-items: center; flex: none; }
 .fcri-logo { display: block; width: 122px; height: auto; object-fit: contain; }
 .product-lockup { min-width: 0; display: grid; gap: 1px; padding-left: 16px; border-left: 1px solid var(--trace-line); }
-.brand-title { font-family: "Montserrat Variable", sans-serif; font-size: 13px; font-weight: 650; letter-spacing: -.015em; }
+.brand-title { font-family: "Montserrat Variable", sans-serif; }
 .brand-subtitle { color: var(--signal-muted); font-size: 9px; letter-spacing: .025em; }
 .console-nav { display: flex; align-self: stretch; gap: 4px; }
 .console-nav a { display: flex; align-items: center; padding: 0 12px; color: var(--signal-secondary); font-size: 13px; border-bottom: 2px solid transparent; }
@@ -251,6 +251,43 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .device-id { margin-top: 7px; font-size: 18px; font-weight: 560; }
 .status-online { display: inline-flex; align-items: center; gap: 6px; color: var(--packet-green); font-size: 11px; }
 
+.account-page-heading { margin-bottom: 16px; }
+.account-select { width: 100%; min-height: 42px; }
+.accounts-panel { min-width: 0; overflow: hidden; }
+.account-search { min-height: 36px; min-width: 180px; flex: 1; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--trace-line); border-radius: 5px; background: var(--spectrum-inset); }
+.account-search:focus-within { outline: 2px solid var(--packet-green); outline-offset: 2px; }
+.account-search input { min-width: 0; width: 100%; border: 0; outline: 0; background: transparent; color: var(--signal-ink); }
+.account-search input::placeholder { color: var(--signal-muted); }
+.account-search-field { width: 96px; }
+.account-notice { margin: 10px 12px 0; padding: 8px 10px; border-radius: 5px; font-size: 12px; }
+.account-notice.success { color: var(--packet-green); border: 1px solid color-mix(in srgb, var(--packet-green) 22%, transparent); background: var(--packet-green-dim); }
+.account-notice.error { color: var(--fault-red); border: 1px solid color-mix(in srgb, var(--fault-red) 22%, transparent); background: color-mix(in srgb, var(--fault-red) 8%, transparent); }
+.account-table { min-width: 900px; }
+.account-table tbody tr { cursor: default; }
+.account-table th:last-child { width: 112px; }
+.account-name { color: var(--signal-ink); font-weight: 600; }
+.account-email-cell { color: var(--signal-secondary) !important; font-size: 12px; white-space: nowrap; }
+.current-user-badge { margin-left: 8px; padding: 2px 5px; border-radius: 3px; background: var(--packet-green-dim); color: var(--packet-green); font: 650 9px "IBM Plex Sans Variable", sans-serif; letter-spacing: .08em; vertical-align: 1px; }
+.role-select { min-height: 34px; padding: 0 28px 0 10px; border: 1px solid var(--trace-line); border-radius: 4px; background: var(--spectrum-inset); color: var(--signal-secondary); font-size: 12px; font-weight: 600; }
+.role-select.admin { border-color: color-mix(in srgb, var(--packet-green) 25%, transparent); color: var(--packet-green); }
+.account-created { color: var(--signal-secondary) !important; font-size: 12px; white-space: nowrap; }
+.account-actions { text-align: right; }
+.account-delete { min-height: 34px; padding: 0 10px; }
+.account-loading, .account-empty { min-height: 300px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--signal-muted); }
+.account-pagination { min-height: 48px; display: flex; align-items: center; justify-content: space-between; padding: 7px 12px; border-top: 1px solid var(--trace-line); color: var(--signal-muted); font-size: 10px; }
+.account-pagination > div { display: flex; gap: 2px; }
+.account-drawer { position: fixed; inset: 0 0 0 auto; width: min(440px,100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0; border: 0; border-left: 1px solid var(--trace-strong); background: var(--spectrum-panel); color: var(--signal-ink); box-shadow: -24px 0 80px rgba(0,0,0,.3); font-family: "IBM Plex Sans Variable", "IBM Plex Sans", sans-serif; animation: drawer-in 240ms cubic-bezier(.23,1,.32,1); }
+.account-drawer::backdrop { background: var(--drawer-backdrop); backdrop-filter: blur(2px); animation: fade-in 160ms ease-out; }
+.account-drawer-form { height: 100%; display: flex; flex-direction: column; }
+.account-drawer-header { min-height: 92px; padding: 18px 20px; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--trace-line); }
+.account-drawer-title { margin: 3px 0 0; color: var(--brand-heading); font-family: "Montserrat Variable", sans-serif; font-size: 19px; line-height: 1.25; font-weight: 650; letter-spacing: -.025em; }
+.account-drawer-header p { margin: 5px 0 0; color: var(--signal-muted); font-size: 12px; }
+.account-drawer-body { flex: 1; overflow-y: auto; padding: 20px; }
+.account-drawer-body .form-field { margin-bottom: 18px; }
+.account-drawer-body .form-field input, .account-drawer-body .account-select { background: var(--spectrum-inset); }
+.drawer-notice { margin: 0 0 18px; }
+.account-drawer-footer { min-height: 68px; padding: 12px 20px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--trace-line); background: var(--spectrum-raised); }
+
 .skeleton { position: relative; overflow: hidden; background: var(--interaction-hover); border-radius: 4px; }
 .skeleton::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg,transparent,var(--shimmer),transparent); animation: shimmer 1.5s infinite; }
 .error-page { min-height: 70vh; display: grid; place-items: center; text-align: center; padding: 32px; }
@@ -298,6 +335,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .login-lede { overflow-wrap: anywhere; }
   .device-header-grid { grid-template-columns: 1fr; }
   .device-identity { grid-column: auto; }
+  .account-toolbar { align-items: stretch; flex-wrap: wrap; }
+  .account-search { flex-basis: 100%; }
+  .account-search-field { width: 100%; }
+  .account-drawer { width: 100vw; border-left: 0; }
 }
 @media (max-width: 440px) {
   .institution-context { display: none; }

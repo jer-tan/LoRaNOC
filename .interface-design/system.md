@@ -12,6 +12,10 @@ Reference: https://sunwayuniversity.edu.my/future-cities-research-institute
 
 Domain vocabulary: urban sensing, sustainable cities, research infrastructure, field telemetry, environmental evidence, LoRaWAN nodes, gateway reception.
 
+## Account management pattern
+
+Platform administration uses one full-width, searchable account register as the focal surface. Its structure mirrors the Devices and Uplinks panels: a 60px control toolbar followed immediately by the shared 36px table header and 52px rows. Name, email, access level, creation time, and actions receive separate columns for fast scanning. A single `Create account` action sits at the toolbar's top right and opens a 440px right-side drawer containing the credential form; creation controls never compete with the user list until requested. Role controls remain inline with each user, the signed-in administrator is marked with a small `YOU` badge, and destructive actions use the shared fault red. The interface exposes only the two product roles: `admin` for account management plus telemetry, and `user` for authenticated telemetry access.
+
 ## Visual signature
 
 The signature is an urban-grid line language expressed in five recurring places:
@@ -42,6 +46,8 @@ Light surfaces:
 - Raised `#f7fafb`.
 - Inset control `#edf2f3`.
 - Primary text `#16323d`.
+- Secondary text `#3f5963`.
+- Muted metadata `#536a73`.
 
 Dark surfaces:
 
@@ -50,6 +56,10 @@ Dark surfaces:
 - Raised `#11242a`.
 - Inset control `#071319`.
 - Primary text `#edf5f4`.
+- Secondary text `#c6d4d4`.
+- Muted metadata `#94aaac`.
+
+Secondary and muted text must retain at least WCAG AA normal-text contrast against their canvas, panel, raised, and inset surfaces. Metadata stays visually subordinate through size and weight rather than low contrast.
 
 Color is scarce. Navy establishes institutional identity, teal communicates FCRI/live state, amber communicates paused or degraded state, and red is reserved for errors. Do not assign accent colors decoratively.
 
@@ -95,7 +105,7 @@ Color is scarce. Navy establishes institutional identity, teal communicates FCRI
 - Header logo width: 122px with no background or container chrome.
 - Login logo width: 260px with no background or container chrome.
 - Use the original teal artwork on light surfaces and a monochrome white CSS treatment on navy or dark surfaces so the asset remains transparent and legible.
-- Product name may sit after a second separator on desktop; hide it below 900px.
+- Product name may sit after a second separator on desktop; render it at 18px and increase to 20px on wide screens, then hide it below 900px.
 
 ### Institutional masthead
 
