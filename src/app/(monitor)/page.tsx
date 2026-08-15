@@ -29,8 +29,7 @@ export default async function DashboardPage({
   return (
     <>
       <div className="page-heading">
-        <div><div className="eyebrow">Packet operations</div><h1 className="page-title">Live uplink feed</h1><p className="page-description">The Things Network → authenticated backend → Neon PostgreSQL</p></div>
-        <div className="status-chip"><span className="status-dot" />Database-backed</div>
+        <div><div className="eyebrow">FCRI Urban Heat Island Observatory</div><h1 className="page-title">Live environmental uplinks</h1></div>
       </div>
       <LiveUplinkFeed initial={initial} initialStats={stats} devices={devices} initialFilter={{ deviceId, search }} endpoint={getServerEnv().BETTER_AUTH_URL.replace(/\/$/, "")} />
     </>

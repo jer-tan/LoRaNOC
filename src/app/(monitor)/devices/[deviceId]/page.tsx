@@ -29,7 +29,7 @@ export default async function DevicePage({ params }: { params: Promise<{ deviceI
   return (
     <>
       <div className="page-heading">
-        <div><div className="eyebrow">Device telemetry</div><h1 className="page-title mono">{device.deviceId}</h1><p className="page-description">Application <span className="mono">{device.applicationId ?? "unknown"}</span>{device.devEui ? <> · DevEUI <span className="mono">{device.devEui}</span></> : null}</p></div>
+        <div><div className="eyebrow">FCRI field telemetry</div><h1 className="page-title mono">{device.deviceId}</h1><p className="page-description">Application <span className="mono">{device.applicationId ?? "unknown"}</span>{device.devEui ? <> · DevEUI <span className="mono">{device.devEui}</span></> : null}</p></div>
         <span className="status-chip"><span className="status-dot" />Online</span>
       </div>
 

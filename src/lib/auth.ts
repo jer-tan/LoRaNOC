@@ -10,7 +10,7 @@ import { getServerEnv } from "@/lib/env";
 const env = getServerEnv();
 
 export const auth = betterAuth({
-  appName: "LoRaWAN Monitor",
+  appName: "FCRI Urban Sensing Observatory",
   baseURL: env.BETTER_AUTH_URL,
   secret: env.BETTER_AUTH_SECRET,
   database: drizzleAdapter(db, { provider: "pg", schema: authSchema }),

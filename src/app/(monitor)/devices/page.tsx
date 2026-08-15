@@ -12,7 +12,7 @@ export default async function DevicesPage() {
 
   return (
     <>
-      <div className="page-heading"><div><div className="eyebrow">Fleet inventory</div><h1 className="page-title">Discovered devices</h1><p className="page-description">Every node that has delivered an authenticated TTN uplink.</p></div></div>
+      <div className="page-heading"><div><div className="eyebrow">Research node registry</div><h1 className="page-title">Field sensing devices</h1><p className="page-description">LoRaWAN nodes contributing observations to the FCRI urban sensing programme.</p></div></div>
       <DevicesExplorer initialDevices={devices} />
     </>
   );

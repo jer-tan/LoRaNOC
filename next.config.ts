@@ -24,7 +24,17 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  agentRules: false,
   poweredByHeader: false,
+  images: {
+    remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "www.sunwayuniversity.edu.my",
+        pathname: "/sites/default/files/**",
+      },
+    ],
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

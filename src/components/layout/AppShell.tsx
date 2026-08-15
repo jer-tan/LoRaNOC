@@ -1,19 +1,25 @@
-import { RadioTower } from "lucide-react";
 import Link from "next/link";
 
 import { UserMenu } from "@/components/auth/UserMenu";
+import { FcriLockup } from "@/components/layout/FcriLockup";
 import type { AuthSession } from "@/lib/auth";
 
 export function AppShell({ session, children }: { session: AuthSession; children: React.ReactNode }) {
   return (
     <div className="app-shell">
       <header className="console-header">
+        <div className="institution-bar">
+          <div className="institution-bar-inner">
+            <span>FCRI Research Infrastructure</span>
+            <span className="institution-context">Urban Sensing Observatory</span>
+          </div>
+        </div>
         <div className="console-header-inner">
           <Link className="brand-lockup" href="/">
-            <span className="brand-mark"><RadioTower size={17} /></span>
-            <span>
-              <span className="brand-title">LoRaWAN Monitor</span>
-              <span className="brand-subtitle mono">The Things Network → Neon</span>
+            <FcriLockup />
+            <span className="product-lockup">
+              <span className="brand-title">Urban Sensing Observatory</span>
+              <span className="brand-subtitle mono">LoRaWAN telemetry · live evidence</span>
             </span>
           </Link>
           <nav className="console-nav" aria-label="Primary navigation">
