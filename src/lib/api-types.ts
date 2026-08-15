@@ -3,6 +3,7 @@ export interface UplinkListItem {
   deviceId: string;
   applicationId: string | null;
   receivedAt: string;
+  serverReceivedAt: string;
   gatewayId: string | null;
   fCnt: string | null;
   fPort: number | null;
@@ -30,7 +31,6 @@ export interface GatewayReceptionResponse {
 
 export interface UplinkDetailResponse extends UplinkListItem {
   devEui: string | null;
-  serverReceivedAt: string;
   frmPayload: string | null;
   rawPayload: unknown;
   frequency: string | null;
@@ -53,6 +53,8 @@ export interface DeviceSummary {
 
 export interface DeviceDetail extends DeviceSummary {
   devEui: string | null;
+  lastRequestAt: string;
+  statusCheckedAt: string;
   latestDecodedPayload: unknown;
   latestUplinkId: string;
   recentGatewayReceptions: GatewayReceptionResponse[];

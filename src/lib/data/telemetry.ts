@@ -55,6 +55,7 @@ function listItem(row: {
     deviceId: row.deviceId,
     applicationId: row.applicationId,
     receivedAt: toIso(row.receivedAt ?? row.serverReceivedAt)!,
+    serverReceivedAt: row.serverReceivedAt.toISOString(),
     gatewayId: row.gatewayId,
     fCnt: row.fCnt?.toString() ?? null,
     fPort: row.fPort,
@@ -193,18 +194,30 @@ export async function getDeviceDetail(deviceId: string): Promise<DeviceDetail | 
       .orderBy(desc(ttnUplinks.id))
       .limit(1),
     db
-      .select({ totalUplinks: count(ttnUplinks.id) })
+      .select({
+        totalUplinks: count(ttnUplinks.id),
+        statusCheckedAt: sql<Date>`now()`,
+      })
       .from(ttnUplinks)
       .where(eq(ttnUplinks.deviceId, deviceId)),
   ]);
 
   if (!latest) return null;
 
-  const receptionRows = await db
-    .select({ reception: ttnGatewayReceptions })
+  const latestReceptionIds = db
+    .selectDistinctOn([ttnGatewayReceptions.gatewayId], {
+      id: ttnGatewayReceptions.id,
+    })
     .from(ttnGatewayReceptions)
     .innerJoin(ttnUplinks, eq(ttnGatewayReceptions.uplinkId, ttnUplinks.id))
     .where(eq(ttnUplinks.deviceId, deviceId))
+    .orderBy(ttnGatewayReceptions.gatewayId, desc(ttnGatewayReceptions.id))
+    .as("latest_device_gateway_receptions");
+
+  const receptionRows = await db
+    .select({ reception: ttnGatewayReceptions })
+    .from(ttnGatewayReceptions)
+    .innerJoin(latestReceptionIds, eq(ttnGatewayReceptions.id, latestReceptionIds.id))
     .orderBy(desc(ttnGatewayReceptions.id))
     .limit(20);
 
@@ -213,6 +226,8 @@ export async function getDeviceDetail(deviceId: string): Promise<DeviceDetail | 
     applicationId: latest.applicationId,
     devEui: latest.devEui,
     lastSeen: toIso(latest.receivedAt ?? latest.serverReceivedAt)!,
+    lastRequestAt: latest.serverReceivedAt.toISOString(),
+    statusCheckedAt: toIso(aggregate?.statusCheckedAt)!,
     totalUplinks: toNumber(aggregate?.totalUplinks),
     lastRssi: latest.rssi,
     lastSnr: latest.snr,

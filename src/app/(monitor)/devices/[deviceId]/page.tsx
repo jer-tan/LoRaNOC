@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import { GatewayReceptions } from "@/components/dashboard/GatewayReceptions";
 import { LiveUplinkFeed } from "@/components/dashboard/LiveUplinkFeed";
+import { DeviceActivityProvider, DeviceOnlineStatus } from "@/components/devices/DeviceActivityStatus";
 import { getDeviceDetail, getStats, listUplinks } from "@/lib/data/telemetry";
 import { getServerEnv } from "@/lib/env";
 import { formatExactTime, formatRelativeTime } from "@/lib/formatters/time";
@@ -27,10 +28,10 @@ export default async function DevicePage({ params }: { params: Promise<{ deviceI
   if (!device) notFound();
 
   return (
-    <>
+    <DeviceActivityProvider initialLastRequestAt={device.lastRequestAt} initialNow={Date.parse(device.statusCheckedAt)}>
       <div className="page-heading">
         <div><div className="eyebrow">FCRI field telemetry</div><h1 className="page-title mono">{device.deviceId}</h1><p className="page-description">Application <span className="mono">{device.applicationId ?? "unknown"}</span>{device.devEui ? <> · DevEUI <span className="mono">{device.devEui}</span></> : null}</p></div>
-        <span className="status-chip"><span className="status-dot" />Online</span>
+        <DeviceOnlineStatus />
       </div>
 
       <section className="device-header-grid" aria-label="Latest device signal">
@@ -42,8 +43,8 @@ export default async function DevicePage({ params }: { params: Promise<{ deviceI
 
       <LiveUplinkFeed initial={initial} initialStats={stats} devices={[]} initialFilter={{ deviceId, search: "" }} lockedDevice={deviceId} endpoint={getServerEnv().BETTER_AUTH_URL.replace(/\/$/, "")} />
 
-      <div className="section-heading"><div className="section-title">Gateway Receptions</div><div className="section-meta">Most recent gateway observations</div></div>
+      <div className="section-heading"><div className="section-title">Gateway Receptions</div><div className="section-meta">Latest observation for each gateway ID</div></div>
       <GatewayReceptions receptions={device.recentGatewayReceptions} />
-    </>
+    </DeviceActivityProvider>
   );
 }

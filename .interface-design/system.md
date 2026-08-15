@@ -130,7 +130,7 @@ Color is scarce. Navy establishes institutional identity, teal communicates FCRI
 ### Status chip
 
 - Minimum height 28px, pill radius, 11px/600 text.
-- Teal means live/database-backed; amber means paused.
+- Teal means live/database-backed; amber means paused; neutral grey means no request has been received within the device's five-minute activity window.
 - Include a 6px status dot with a quiet halo.
 
 ### Metric strip

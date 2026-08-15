@@ -7,6 +7,7 @@ import { CurrentReadings } from "@/components/dashboard/CurrentReadings";
 import { PayloadInspector } from "@/components/dashboard/PayloadInspector";
 import { StatsCards } from "@/components/dashboard/StatsCards";
 import { UplinkTable } from "@/components/dashboard/UplinkTable";
+import { useDeviceActivityReporter } from "@/components/devices/DeviceActivityStatus";
 import type { DeviceSummary, StatsResponse, UplinkListItem, UplinkListResponse } from "@/lib/api-types";
 import { isExpiredSessionResponse } from "@/lib/client-session";
 
@@ -50,9 +51,22 @@ export function LiveUplinkFeed({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [feedError, setFeedError] = useState("");
   const cursorRef = useRef(highestId(initial.items));
+  const activityCursorRef = useRef(highestId(initial.items));
   const filtersRef = useRef(filters);
   const expiredRef = useRef(false);
   const filterRequestRef = useRef<AbortController | null>(null);
+  const reportDeviceActivity = useDeviceActivityReporter();
+
+  const reportLatestDeviceActivity = useCallback((pageItems: UplinkListItem[]) => {
+    if (!lockedDevice || !reportDeviceActivity || pageItems.length === 0) return;
+
+    const latestRequestAt = pageItems.reduce((latest, item) => (
+      new Date(item.serverReceivedAt).getTime() > new Date(latest).getTime()
+        ? item.serverReceivedAt
+        : latest
+    ), pageItems[0].serverReceivedAt);
+    reportDeviceActivity(latestRequestAt);
+  }, [lockedDevice, reportDeviceActivity]);
 
   const handleResponse = useCallback(async (response: Response) => {
     if (isExpiredSessionResponse(response)) {
@@ -85,10 +99,12 @@ export function LiveUplinkFeed({
       setHasOlder(page.hasMore);
       setNewIds(new Set());
       cursorRef.current = highestId(page.items);
+      activityCursorRef.current = cursorRef.current;
+      reportLatestDeviceActivity(page.items);
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError") && !expiredRef.current) setFeedError("Unable to refresh this feed");
     }
-  }, [handleResponse, query]);
+  }, [handleResponse, query, reportLatestDeviceActivity]);
 
   function updateFilters(next: Filters) {
     filtersRef.current = next;
@@ -107,7 +123,7 @@ export function LiveUplinkFeed({
   }, [filters]);
 
   useEffect(() => {
-    if (paused || expiredRef.current) return;
+    if ((paused && !lockedDevice) || expiredRef.current) return;
     let stopped = false;
     let timer = 0;
 
@@ -117,19 +133,25 @@ export function LiveUplinkFeed({
         let hasMore = true;
         let sawRows = false;
         while (hasMore && !stopped) {
-          const params = query(filtersRef.current, { afterId: cursorRef.current, limit: "100" });
+          const activeCursor = paused ? activityCursorRef.current : cursorRef.current;
+          const params = query(filtersRef.current, { afterId: activeCursor, limit: "100" });
           const page = await handleResponse(await fetch(`/api/uplinks?${params}`, { cache: "no-store" }));
           if (page.items.length > 0) {
             sawRows = true;
             const ids = page.items.map((item) => item.id);
-            cursorRef.current = page.nextAfterId ?? highestId(page.items);
-            setItems((current) => mergeNewest(current, page.items));
-            setNewIds((current) => new Set([...current, ...ids]));
-            window.setTimeout(() => setNewIds((current) => { const next = new Set(current); ids.forEach((id) => next.delete(id)); return next; }), 4000);
+            reportLatestDeviceActivity(page.items);
+            const nextCursor = page.nextAfterId ?? highestId(page.items);
+            activityCursorRef.current = nextCursor;
+            if (!paused) {
+              cursorRef.current = nextCursor;
+              setItems((current) => mergeNewest(current, page.items));
+              setNewIds((current) => new Set([...current, ...ids]));
+              window.setTimeout(() => setNewIds((current) => { const next = new Set(current); ids.forEach((id) => next.delete(id)); return next; }), 4000);
+            }
           }
           hasMore = page.hasMore;
         }
-        if (sawRows) {
+        if (sawRows && !paused) {
           const response = await fetch("/api/stats", { cache: "no-store" });
           if (isExpiredSessionResponse(response)) {
             expiredRef.current = true;
@@ -148,7 +170,7 @@ export function LiveUplinkFeed({
 
     timer = window.setTimeout(poll, 1000);
     return () => { stopped = true; window.clearTimeout(timer); };
-  }, [handleResponse, paused, query]);
+  }, [handleResponse, lockedDevice, paused, query, reportLatestDeviceActivity]);
 
   async function loadOlder() {
     if (!olderCursor || loadingOlder) return;

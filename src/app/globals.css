@@ -144,6 +144,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 .status-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 28px; padding: 0 9px; border: 1px solid color-mix(in srgb, var(--packet-green) 22%, transparent); background: var(--packet-green-dim); color: var(--packet-green); border-radius: 999px; font-size: 11px; font-weight: 600; }
 .status-chip.paused { border-color: color-mix(in srgb, var(--airtime-amber) 22%, transparent); background: var(--airtime-amber-dim); color: var(--airtime-amber); }
+.status-chip.offline { border-color: var(--trace-line); background: var(--spectrum-inset); color: var(--signal-muted); }
+.status-chip.offline .status-dot { box-shadow: none; }
 .status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 14%, transparent); }
 
 .panel { border: 1px solid var(--trace-line); background: var(--spectrum-panel); border-radius: 6px; box-shadow: 0 1px 2px rgba(0,42,92,.025); }
