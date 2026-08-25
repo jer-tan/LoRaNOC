@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { GatewayReceptions } from "@/components/dashboard/GatewayReceptions";
 import { LiveUplinkFeed } from "@/components/dashboard/LiveUplinkFeed";
 import { DeviceActivityProvider, DeviceOnlineStatus } from "@/components/devices/DeviceActivityStatus";
+import { DataRateDistribution } from "@/components/devices/DataRateDistribution";
 import { getDeviceDetail, getStats, listUplinks } from "@/lib/data/telemetry";
 import { getServerEnv } from "@/lib/env";
 import { formatExactTime, formatRelativeTime } from "@/lib/formatters/time";
@@ -40,6 +41,9 @@ export default async function DevicePage({ params }: { params: Promise<{ deviceI
         <div className="device-signal"><div className="metric-label"><Activity size={13} />SNR</div><div className="metric-value mono">{device.lastSnr === null ? "—" : `${device.lastSnr} dB`}</div></div>
         <div className="device-signal"><div className="metric-label"><RadioTower size={13} />Gateway</div><div className="metric-value compact">{device.gatewayId ?? "—"}</div></div>
       </section>
+
+      <div className="section-heading"><div className="section-title">Radio Distribution</div><div className="section-meta">AS923 · DR occurrence and channel occupancy</div></div>
+      <DataRateDistribution items={device.dataRateDistribution} unclassifiedCount={device.unclassifiedDataRateUplinks} />
 
       <LiveUplinkFeed initial={initial} initialStats={stats} devices={[]} initialFilter={{ deviceId, search: "" }} lockedDevice={deviceId} endpoint={getServerEnv().BETTER_AUTH_URL.replace(/\/$/, "")} />
 

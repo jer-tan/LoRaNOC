@@ -195,6 +195,7 @@ If any telemetry request returns `401`, polling stops and the browser returns to
 | `/api/auth/*` | Public Better Auth handlers |
 | `GET /api/uplinks` | Better Auth session required |
 | `GET /api/uplinks/[id]` | Better Auth session required; includes raw TTN JSON |
+| `GET /api/uplink-exports` | Better Auth session required; bounded JSON array download |
 | `GET /api/devices` | Better Auth session required |
 | `GET /api/devices/[deviceId]` | Better Auth session required |
 | `GET /api/stats` | Better Auth session required |
@@ -227,6 +228,15 @@ Account deletion is permanent and cascades to that user's Better Auth sessions a
 - `beforeId` — historical backward cursor
 
 `afterId` and `beforeId` cannot be combined. The list response deliberately excludes `raw_payload`. Open a row to request the protected detail endpoint.
+
+`GET /api/uplink-exports` accepts the same `deviceId` and `search` filters plus exactly one export scope:
+
+- `mode=duration&durationHours=<1–2160>` — rolling time window; rejected with `422` if more than 10,000 rows match
+- `mode=count&count=<1–10000>` — latest matching records
+
+The response is a chronological JSON array of normalized uplinks with decoded payloads, DR, channel, frequency, SF, and bandwidth. It is sent with `Content-Disposition: attachment`, remains protected by the Better Auth session, and is never cached. The contract is documented in `docs/uplink-export.openapi.yml`.
+
+Each export is capped at 10,000 rows to bound database, server-memory, and download costs. Production deployments with public users should also apply a per-session or per-IP edge rate limit to `/api/uplink-exports`; a deployment-level rejection should use `429` with `Retry-After` as documented in the OpenAPI contract.
 
 ## Security notes
 

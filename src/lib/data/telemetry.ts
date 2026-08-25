@@ -8,9 +8,12 @@ import {
   desc,
   eq,
   gt,
+  gte,
   ilike,
+  isNull,
   lt,
   max,
+  or,
   sql,
 } from "drizzle-orm";
 
@@ -25,6 +28,11 @@ import type {
   UplinkListItem,
   UplinkListResponse,
 } from "@/lib/api-types";
+import {
+  AS923_LORA_DATA_RATES,
+  deriveAs920923Channel,
+  deriveAs923DataRate,
+} from "@/lib/lorawan/radio";
 
 function toIso(value: Date | string | null | undefined) {
   if (!value) return null;
@@ -48,6 +56,9 @@ function listItem(row: {
   fPort: number | null;
   rssi: number | null;
   snr: number | null;
+  frequency: bigint | null;
+  spreadingFactor: number | null;
+  bandwidth: number | null;
   decodedPayload: unknown;
 }): UplinkListItem {
   return {
@@ -61,6 +72,11 @@ function listItem(row: {
     fPort: row.fPort,
     rssi: row.rssi,
     snr: row.snr,
+    frequency: row.frequency?.toString() ?? null,
+    spreadingFactor: row.spreadingFactor,
+    bandwidth: row.bandwidth,
+    dataRate: deriveAs923DataRate(row.spreadingFactor, row.bandwidth),
+    channel: deriveAs920923Channel(row.frequency),
     decodedPayload: row.decodedPayload,
   };
 }
@@ -76,6 +92,9 @@ const listSelection = {
   fPort: ttnUplinks.fPort,
   rssi: ttnUplinks.rssi,
   snr: ttnUplinks.snr,
+  frequency: ttnUplinks.frequency,
+  spreadingFactor: ttnUplinks.spreadingFactor,
+  bandwidth: ttnUplinks.bandwidth,
   decodedPayload: ttnUplinks.decodedPayload,
 };
 
@@ -119,6 +138,43 @@ export async function listUplinks(input: {
   };
 }
 
+export async function exportUplinks(input: {
+  deviceId?: string;
+  search?: string;
+  since?: Date;
+  maxRows: number;
+  rejectOverflow: boolean;
+}) {
+  const filters = [];
+  if (input.deviceId) filters.push(eq(ttnUplinks.deviceId, input.deviceId));
+  if (input.search) filters.push(ilike(ttnUplinks.deviceId, `%${input.search}%`));
+  if (input.since) {
+    filters.push(or(
+      gte(ttnUplinks.receivedAt, input.since),
+      and(isNull(ttnUplinks.receivedAt), gte(ttnUplinks.serverReceivedAt, input.since)),
+    )!);
+  }
+
+  const rows = await db
+    .select(listSelection)
+    .from(ttnUplinks)
+    .where(filters.length ? and(...filters) : undefined)
+    .orderBy(desc(ttnUplinks.id))
+    .limit(input.maxRows + (input.rejectOverflow ? 1 : 0));
+
+  const limitExceeded = input.rejectOverflow && rows.length > input.maxRows;
+  const items = rows.slice(0, input.maxRows).map(listItem).sort((left, right) => {
+    const timeDifference = new Date(left.receivedAt).getTime() - new Date(right.receivedAt).getTime();
+    if (timeDifference !== 0) return timeDifference;
+    if (BigInt(left.id) === BigInt(right.id)) return 0;
+    return BigInt(left.id) < BigInt(right.id) ? -1 : 1;
+  });
+  return {
+    items,
+    limitExceeded,
+  };
+}
+
 function serializeGateway(row: typeof ttnGatewayReceptions.$inferSelect): GatewayReceptionResponse {
   return {
     id: row.id.toString(),
@@ -147,9 +203,6 @@ export async function getUplinkDetail(id: bigint): Promise<UplinkDetailResponse 
     serverReceivedAt: uplink.serverReceivedAt.toISOString(),
     frmPayload: uplink.frmPayload,
     rawPayload: uplink.rawPayload,
-    frequency: uplink.frequency?.toString() ?? null,
-    spreadingFactor: uplink.spreadingFactor,
-    bandwidth: uplink.bandwidth,
     consumedAirtime: uplink.consumedAirtime,
     createdAt: uplink.createdAt.toISOString(),
     gatewayReceptions: receptions.map(serializeGateway),
@@ -214,12 +267,53 @@ export async function getDeviceDetail(deviceId: string): Promise<DeviceDetail | 
     .orderBy(ttnGatewayReceptions.gatewayId, desc(ttnGatewayReceptions.id))
     .as("latest_device_gateway_receptions");
 
-  const receptionRows = await db
-    .select({ reception: ttnGatewayReceptions })
-    .from(ttnGatewayReceptions)
-    .innerJoin(latestReceptionIds, eq(ttnGatewayReceptions.id, latestReceptionIds.id))
-    .orderBy(desc(ttnGatewayReceptions.id))
-    .limit(20);
+  const [receptionRows, dataRateRows] = await Promise.all([
+    db
+      .select({ reception: ttnGatewayReceptions })
+      .from(ttnGatewayReceptions)
+      .innerJoin(latestReceptionIds, eq(ttnGatewayReceptions.id, latestReceptionIds.id))
+      .orderBy(desc(ttnGatewayReceptions.id))
+      .limit(20),
+    db
+      .select({
+        spreadingFactor: ttnUplinks.spreadingFactor,
+        bandwidth: ttnUplinks.bandwidth,
+        frequency: ttnUplinks.frequency,
+        uplinkCount: count(ttnUplinks.id),
+      })
+      .from(ttnUplinks)
+      .where(eq(ttnUplinks.deviceId, deviceId))
+      .groupBy(ttnUplinks.spreadingFactor, ttnUplinks.bandwidth, ttnUplinks.frequency),
+  ]);
+
+  const dataRateCounts = new Map<number, number>();
+  const channelCountsByDataRate = new Map<number, Map<string, {
+    channel: number | null;
+    frequency: string | null;
+    uplinkCount: number;
+  }>>();
+  let unclassifiedDataRateUplinks = 0;
+  for (const row of dataRateRows) {
+    const uplinkCount = toNumber(row.uplinkCount);
+    const dataRate = deriveAs923DataRate(row.spreadingFactor, row.bandwidth);
+    if (dataRate === null) {
+      unclassifiedDataRateUplinks += uplinkCount;
+      continue;
+    }
+    dataRateCounts.set(dataRate, (dataRateCounts.get(dataRate) ?? 0) + uplinkCount);
+
+    const frequency = row.frequency?.toString() ?? null;
+    const channel = deriveAs920923Channel(row.frequency);
+    const channelKey = frequency ?? "unknown";
+    const channelCounts = channelCountsByDataRate.get(dataRate) ?? new Map();
+    const existingChannel = channelCounts.get(channelKey);
+    channelCounts.set(channelKey, {
+      channel,
+      frequency,
+      uplinkCount: (existingChannel?.uplinkCount ?? 0) + uplinkCount,
+    });
+    channelCountsByDataRate.set(dataRate, channelCounts);
+  }
 
   return {
     deviceId: latest.deviceId,
@@ -235,6 +329,18 @@ export async function getDeviceDetail(deviceId: string): Promise<DeviceDetail | 
     latestDecodedPayload: latest.decodedPayload,
     latestUplinkId: latest.id.toString(),
     recentGatewayReceptions: receptionRows.map((row) => serializeGateway(row.reception)),
+    dataRateDistribution: AS923_LORA_DATA_RATES.map((definition) => ({
+      ...definition,
+      uplinkCount: dataRateCounts.get(definition.dataRate) ?? 0,
+      channels: Array.from(channelCountsByDataRate.get(definition.dataRate)?.values() ?? [])
+        .sort((left, right) => {
+          if (left.channel !== null && right.channel !== null) return left.channel - right.channel;
+          if (left.channel !== null) return -1;
+          if (right.channel !== null) return 1;
+          return (left.frequency ?? "").localeCompare(right.frequency ?? "");
+        }),
+    })),
+    unclassifiedDataRateUplinks,
   };
 }
 

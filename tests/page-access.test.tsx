@@ -55,7 +55,9 @@ describe("server page authorization", () => {
     mocks.requireSession.mockResolvedValue({ user: { id: "user-1" } });
     mocks.getDeviceDetail.mockResolvedValue({
       deviceId: "node-1", applicationId: "app", devEui: null, lastSeen: new Date().toISOString(), totalUplinks: 1,
+      lastRequestAt: new Date().toISOString(), statusCheckedAt: new Date().toISOString(),
       lastRssi: -82, lastSnr: 7.5, gatewayId: "gateway-1", latestDecodedPayload: {}, latestUplinkId: "1", recentGatewayReceptions: [],
+      dataRateDistribution: [], unclassifiedDataRateUplinks: 0,
     });
     expect(await DashboardPage({ searchParams: Promise.resolve({}) })).toBeTruthy();
     expect(await DevicesPage()).toBeTruthy();

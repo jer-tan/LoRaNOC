@@ -9,6 +9,11 @@ export interface UplinkListItem {
   fPort: number | null;
   rssi: number | null;
   snr: number | null;
+  frequency: string | null;
+  spreadingFactor: number | null;
+  bandwidth: number | null;
+  dataRate: number | null;
+  channel: number | null;
   decodedPayload: unknown;
 }
 
@@ -33,12 +38,23 @@ export interface UplinkDetailResponse extends UplinkListItem {
   devEui: string | null;
   frmPayload: string | null;
   rawPayload: unknown;
-  frequency: string | null;
-  spreadingFactor: number | null;
-  bandwidth: number | null;
   consumedAirtime: string | null;
   createdAt: string;
   gatewayReceptions: GatewayReceptionResponse[];
+}
+
+export interface DataRateDistributionItem {
+  dataRate: number;
+  spreadingFactor: number;
+  bandwidth: number;
+  uplinkCount: number;
+  channels: ChannelDistributionItem[];
+}
+
+export interface ChannelDistributionItem {
+  channel: number | null;
+  frequency: string | null;
+  uplinkCount: number;
 }
 
 export interface DeviceSummary {
@@ -58,6 +74,8 @@ export interface DeviceDetail extends DeviceSummary {
   latestDecodedPayload: unknown;
   latestUplinkId: string;
   recentGatewayReceptions: GatewayReceptionResponse[];
+  dataRateDistribution: DataRateDistributionItem[];
+  unclassifiedDataRateUplinks: number;
 }
 
 export interface StatsResponse {

@@ -7,6 +7,7 @@ import { CurrentReadings } from "@/components/dashboard/CurrentReadings";
 import { PayloadInspector } from "@/components/dashboard/PayloadInspector";
 import { StatsCards } from "@/components/dashboard/StatsCards";
 import { UplinkTable } from "@/components/dashboard/UplinkTable";
+import { UplinkExportDialog } from "@/components/dashboard/UplinkExportDialog";
 import { useDeviceActivityReporter } from "@/components/devices/DeviceActivityStatus";
 import type { DeviceSummary, StatsResponse, UplinkListItem, UplinkListResponse } from "@/lib/api-types";
 import { isExpiredSessionResponse } from "@/lib/client-session";
@@ -217,6 +218,7 @@ export function LiveUplinkFeed({
           ) : <div className="field-group"><span className="field-label">Device</span><span className="mono">{lockedDevice}</span></div>}
           <div className="toolbar-spacer" />
           <span className={`status-chip${paused ? " paused" : ""}`}><span className="status-dot" />{paused ? "Paused" : "Live"}</span>
+          <UplinkExportDialog filters={filters} />
           <button className="button" type="button" onClick={() => setPaused((value) => !value)}>{paused ? <Play size={14} /> : <Pause size={14} />}{paused ? "Resume Live" : "Pause Live"}</button>
         </div>
         {feedError ? <div className="form-error" role="status" style={{ margin: 10 }}>{feedError}</div> : null}

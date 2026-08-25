@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { GatewayReceptions } from "@/components/dashboard/GatewayReceptions";
 import type { UplinkDetailResponse } from "@/lib/api-types";
 import { formatExactTime } from "@/lib/formatters/time";
+import { formatBandwidthKHz, formatFrequencyMHz } from "@/lib/lorawan/radio";
 
 function DetailItem({ label, value, mono = false }: { label: string; value: React.ReactNode; mono?: boolean }) {
   return <div className="detail-item"><div className="detail-label">{label}</div><div className={`detail-value${mono ? " mono" : ""}`}>{value ?? "—"}</div></div>;
@@ -79,9 +80,11 @@ export function PayloadInspector({ uplinkId, onClose }: { uplinkId: string; onCl
               <div className="detail-grid">
                 <DetailItem label="FPort" value={data.fPort} mono />
                 <DetailItem label="FCnt" value={data.fCnt} mono />
-                <DetailItem label="Frequency" value={data.frequency ? `${data.frequency} Hz` : null} mono />
+                <DetailItem label="Data Rate" value={data.dataRate === null ? null : `DR${data.dataRate}`} mono />
+                <DetailItem label="Channel" value={data.channel === null ? null : `Ch${data.channel}`} mono />
+                <DetailItem label="Frequency" value={formatFrequencyMHz(data.frequency)} mono />
                 <DetailItem label="Spreading Factor" value={data.spreadingFactor ? `SF${data.spreadingFactor}` : null} mono />
-                <DetailItem label="Bandwidth" value={data.bandwidth ? `${data.bandwidth} Hz` : null} mono />
+                <DetailItem label="Bandwidth" value={formatBandwidthKHz(data.bandwidth)} mono />
                 <DetailItem label="Consumed Airtime" value={data.consumedAirtime} mono />
               </div>
 

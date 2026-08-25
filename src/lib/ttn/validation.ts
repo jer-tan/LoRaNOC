@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { MAX_UPLINK_EXPORT_DURATION_HOURS, MAX_UPLINK_EXPORT_ROWS } from "@/lib/uplink-export";
+
 const gatewaySchema = z
   .object({
     gateway_ids: z
@@ -59,6 +61,26 @@ export const uplinkListQuerySchema = z
   .refine((value) => !(value.afterId && value.beforeId), {
     message: "afterId and beforeId cannot be combined",
   });
+
+const uplinkExportFilters = {
+  deviceId: z.string().trim().min(1).max(255).optional(),
+  search: z.string().trim().max(255).optional(),
+};
+
+export const uplinkExportQuerySchema = z.discriminatedUnion("mode", [
+  z.object({
+    ...uplinkExportFilters,
+    mode: z.literal("duration"),
+    durationHours: z.coerce.number().int().min(1).max(MAX_UPLINK_EXPORT_DURATION_HOURS),
+    count: z.never().optional(),
+  }).strict(),
+  z.object({
+    ...uplinkExportFilters,
+    mode: z.literal("count"),
+    count: z.coerce.number().int().min(1).max(MAX_UPLINK_EXPORT_ROWS),
+    durationHours: z.never().optional(),
+  }).strict(),
+]);
 
 export const uplinkIdSchema = z.string().regex(/^\d+$/).transform(BigInt);
 export const deviceIdSchema = z.string().trim().min(1).max(255);
