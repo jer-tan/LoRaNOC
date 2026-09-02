@@ -9,7 +9,7 @@ export function CurrentReadings({ payload }: { payload: unknown }) {
   return (
     <div className="readings-grid">
       {readings.map((reading) => (
-        <div className="reading-card" key={reading.key}>
+        <div className={`reading-card${reading.valid === false ? " invalid" : ""}`} key={reading.key}>
           <div className="reading-label">{reading.label}</div>
           <div className="reading-value mono">
             {reading.formattedValue}

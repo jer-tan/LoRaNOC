@@ -146,6 +146,17 @@ X-TTN-Webhook-Secret: <the exact TTN_WEBHOOK_SECRET value>
 
 Enable **Uplink Messages** initially. The endpoint is publicly reachable because TTN is a machine caller, but returns `401` unless the constant-time server-side secret check succeeds. Do not add a Better Auth cookie or expose the webhook secret to browser code.
 
+Leave **Filter event data** empty so TTN sends the complete uplink envelope. If filtering is required, include all of these paths:
+
+```text
+up.end_device_ids
+up.correlation_ids
+up.received_at
+up.uplink_message
+```
+
+The endpoint requires `end_device_ids` to associate telemetry with the correct device and `uplink_message` for the radio and sensor data. Selecting only `up.uplink_message` causes a `400 Invalid TTN uplink` response. Validation failures include field paths in the response and application logs so webhook configuration errors can be diagnosed without logging payload values.
+
 ## Send a development uplink
 
 Start the app, ensure `TTN_WEBHOOK_SECRET` is present in `.env.local`, then run:

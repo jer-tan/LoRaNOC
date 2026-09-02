@@ -15,14 +15,79 @@ interface TestUplink {
   received_at: string;
   uplink_message: {
     f_port: number;
-    f_cnt: number;
+    f_cnt?: number;
     frm_payload: string;
     decoded_payload?: Record<string, unknown>;
     rx_metadata: TestGateway[];
     settings: Record<string, unknown>;
-    consumed_airtime: string;
+    consumed_airtime?: string;
   };
   unexpected_ttn_field: { preserved: boolean };
+}
+
+export function sampleWeatherStationDecodedPayload() {
+  return {
+    bme280: {
+      pressure_hpa: 1013.2,
+      relative_humidity_percent: 45.67,
+      temperature_c: -1.23,
+    },
+    ds3231: {
+      rtc_datetime_myt: "2026-09-02T15:34:56+08:00",
+      temperature_c: -0.25,
+      time_valid: true,
+    },
+    gy906: {
+      ambient_temperature_c: 24.56,
+      object_temperature_c: 35.67,
+    },
+    mpu6050: {
+      acceleration_g: { x: -1.001, y: 0.002, z: 0.999 },
+      gyroscope_dps: { x: -12.34, y: 56.78, z: -0.01 },
+      temperature_c: 26.5,
+    },
+    payload_version: 3,
+    sht45: {
+      relative_humidity_percent: 56.78,
+      temperature_c: -12.34,
+    },
+    solar_radiation: { irradiance_w_m2: 987.6 },
+    valid: {
+      bme280: true,
+      ds3231: true,
+      gy906: true,
+      mpu6050: true,
+      sht45: true,
+      solar_radiation: true,
+      wind_speed: true,
+    },
+    wind: { speed_km_h: 44.42, speed_m_s: 12.34 },
+  };
+}
+
+export function sampleWeatherStationUplinkMessage() {
+  return {
+    f_port: 10,
+    frm_payload: "A38A+y4WLgmYDe//hRHXJ5T8FwACA+f7LhYu//8KWgfqCQIPIjj/5yaUBNI=",
+    decoded_payload: sampleWeatherStationDecodedPayload(),
+    rx_metadata: [
+      {
+        gateway_ids: { gateway_id: "test" },
+        rssi: 42,
+        channel_rssi: 42,
+        snr: 4.2,
+      },
+    ],
+    settings: {
+      data_rate: {
+        lora: {
+          bandwidth: 125_000,
+          spreading_factor: 7,
+        },
+      },
+      frequency: "868000000",
+    },
+  };
 }
 
 export function sampleTTNUplink(): TestUplink {

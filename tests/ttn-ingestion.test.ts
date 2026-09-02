@@ -4,7 +4,11 @@ import { createDeduplicationId } from "@/lib/ttn/deduplication";
 import { parseTTNUplink } from "@/lib/ttn/parser";
 import { ttnUplinkSchema } from "@/lib/ttn/validation";
 import { isValidWebhookSecret } from "@/lib/ttn/webhook-auth";
-import { sampleTTNUplink } from "./fixtures/ttn";
+import {
+  sampleTTNUplink,
+  sampleWeatherStationDecodedPayload,
+  sampleWeatherStationUplinkMessage,
+} from "./fixtures/ttn";
 
 describe("TTN uplink parsing", () => {
   it("extracts normalized values and preserves the complete request", () => {
@@ -35,6 +39,38 @@ describe("TTN uplink parsing", () => {
   it("keeps arbitrary decoded sensor fields", () => {
     const parsed = parseTTNUplink(sampleTTNUplink());
     expect(parsed.decodedPayload).toMatchObject({ unknown_probe: { channel: 7, value: true } });
+  });
+
+  it("preserves the complete version 3 weather-station payload", () => {
+    const raw = sampleTTNUplink();
+    raw.uplink_message = sampleWeatherStationUplinkMessage();
+
+    const parsed = parseTTNUplink(raw);
+
+    expect(parsed.fPort).toBe(10);
+    expect(parsed.fCnt).toBeNull();
+    expect(parsed.gatewayId).toBe("test");
+    expect(parsed.rssi).toBe(42);
+    expect(parsed.snr).toBe(4.2);
+    expect(parsed.frequency).toBe(868_000_000n);
+    expect(parsed.spreadingFactor).toBe(7);
+    expect(parsed.bandwidth).toBe(125_000);
+    expect(parsed.decodedPayload).toEqual(sampleWeatherStationDecodedPayload());
+    expect(parsed.decodedPayload).toMatchObject({
+      bme280: { temperature_c: -1.23 },
+      mpu6050: {
+        acceleration_g: { x: -1.001 },
+        gyroscope_dps: { x: -12.34, z: -0.01 },
+      },
+      sht45: { temperature_c: -12.34 },
+    });
+  });
+
+  it("accepts TTN timestamps with nanosecond precision", () => {
+    const raw = sampleTTNUplink();
+    raw.received_at = "2026-09-02T07:14:37.891031641Z";
+
+    expect(parseTTNUplink(raw).receivedAt?.toISOString()).toBe("2026-09-02T07:14:37.891Z");
   });
 
   it("rejects malformed uplink structures", () => {

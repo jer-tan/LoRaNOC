@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { ZodError } from "zod";
 
 import { db } from "@/db";
 import { ttnGatewayReceptions, ttnUplinks } from "@/db/schema";
@@ -10,6 +11,15 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_BODY_BYTES = 1_048_576;
+
+function validationIssues(error: unknown) {
+  if (!(error instanceof ZodError)) return null;
+
+  return error.issues.slice(0, 10).map((issue) => ({
+    field: issue.path.map(String).join(".") || "<root>",
+    message: issue.message,
+  }));
+}
 
 export async function POST(request: Request) {
   const expectedSecret = getServerEnv().TTN_WEBHOOK_SECRET;
@@ -38,8 +48,17 @@ export async function POST(request: Request) {
   let parsed;
   try {
     parsed = parseTTNUplink(raw);
-  } catch {
-    return Response.json({ error: "Invalid TTN uplink" }, { status: 400 });
+  } catch (error) {
+    const issues = validationIssues(error);
+    console.warn("[TTN UPLINK] validation failed", issues ?? "Unexpected parser error");
+
+    return Response.json(
+      {
+        error: "Invalid TTN uplink",
+        ...(issues ? { issues } : {}),
+      },
+      { status: 400 },
+    );
   }
 
   try {

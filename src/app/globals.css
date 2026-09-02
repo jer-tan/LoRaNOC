@@ -196,6 +196,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 .readings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
 .reading-card { min-height: 92px; padding: 14px; border: 1px solid var(--trace-line); background: var(--spectrum-panel); border-radius: 7px; }
+.reading-card.invalid { border-color: color-mix(in srgb, var(--fault-red) 22%, transparent); background: color-mix(in srgb, var(--fault-red) 5%, var(--spectrum-panel)); }
+.reading-card.invalid .reading-value { color: var(--fault-red); font-size: 15px; }
 .reading-label { color: var(--signal-muted); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
 .reading-value { margin-top: 11px; font-size: 21px; line-height: 1.15; font-weight: 590; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .reading-unit { color: var(--signal-secondary); font-size: 12px; margin-left: 3px; }

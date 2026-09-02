@@ -32,6 +32,21 @@ describe("TTN webhook route", () => {
     expect(response.status).toBe(400);
   });
 
+  it("identifies required fields removed by TTN webhook filtering", async () => {
+    const filtered: Partial<ReturnType<typeof sampleTTNUplink>> = structuredClone(sampleTTNUplink());
+    delete filtered.end_device_ids;
+    const response = await POST(
+      webhookRequest("test-webhook-secret-123456", JSON.stringify(filtered)),
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: "Invalid TTN uplink",
+      issues: [{ field: "end_device_ids" }],
+    });
+    expect(database.insert).not.toHaveBeenCalled();
+  });
+
   it("accepts a valid machine-authenticated uplink without a browser session", async () => {
     database.insert
       .mockReturnValueOnce({
