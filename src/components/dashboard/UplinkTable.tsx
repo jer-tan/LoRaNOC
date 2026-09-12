@@ -4,7 +4,7 @@ import { RadioTower } from "lucide-react";
 
 import type { UplinkListItem } from "@/lib/api-types";
 import { formatPayloadSummary } from "@/lib/formatters/sensors";
-import { formatClockTime, formatExactTime } from "@/lib/formatters/time";
+import { formatDateTime, formatExactTime } from "@/lib/formatters/time";
 import { formatBandwidthKHz, formatFrequencyMHz } from "@/lib/lorawan/radio";
 
 export function UplinkTable({
@@ -34,7 +34,7 @@ export function UplinkTable({
   return (
     <div className="table-scroll">
       <table className="data-table">
-        <thead><tr><th>Time</th><th>Device ID</th><th>Gateway</th><th>FCnt</th><th>RSSI</th><th>SNR</th><th>DR / Channel</th><th>Port</th><th>Decoded Payload</th></tr></thead>
+        <thead><tr><th>Date / Time</th><th>Device ID</th><th>Gateway</th><th>FCnt</th><th>RSSI</th><th>SNR</th><th>DR / Channel</th><th>Port</th><th>Decoded Payload</th></tr></thead>
         <tbody>
           {items.map((item) => {
             const frequency = formatFrequencyMHz(item.frequency);
@@ -45,7 +45,7 @@ export function UplinkTable({
 
             return (
               <tr className={newIds.has(item.id) ? "new-row" : ""} key={item.id} onClick={() => onInspect(item.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onInspect(item.id); }} tabIndex={0}>
-                <td className="mono" title={formatExactTime(item.receivedAt)}>{newIds.has(item.id) ? <span className="new-badge">NEW</span> : null}{formatClockTime(item.receivedAt)}</td>
+                <td className="mono" title={formatExactTime(item.receivedAt)}>{newIds.has(item.id) ? <span className="new-badge">NEW</span> : null}{formatDateTime(item.receivedAt)}</td>
                 <td className="id-cell mono">{item.deviceId}</td>
                 <td className="mono">{item.gatewayId ?? "—"}</td>
                 <td className="mono">{item.fCnt ?? "—"}</td>

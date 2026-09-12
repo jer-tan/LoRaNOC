@@ -1,3 +1,5 @@
+import { decodeFrmPayload } from "@/lib/ttn/decoder";
+
 export interface SensorReading {
   key: string;
   label: string;
@@ -20,6 +22,7 @@ const SENSOR_FIELDS: Record<string, SensorFieldDefinition> = {
   "bme280.pressure_hpa": { label: "BME280 Pressure", unit: "hPa" },
   "sht45.temperature_c": { label: "SHT45 Temperature", unit: "°C" },
   "sht45.relative_humidity_percent": { label: "SHT45 Humidity", unit: "%" },
+  "mcp9808.temperature_c": { label: "CJMCU-9808 Temperature", unit: "°C" },
   "gy906.ambient_temperature_c": { label: "GY906 Ambient Temperature", unit: "°C" },
   "gy906.object_temperature_c": { label: "GY906 Object Temperature", unit: "°C" },
   "solar_radiation.irradiance_w_m2": { label: "Solar Irradiance", unit: "W/m²" },
@@ -49,6 +52,26 @@ const SENSOR_FIELD_ORDER = Object.keys(SENSOR_FIELDS);
 const PAYLOAD_METADATA_PATHS = new Set(["payload_version", "ds3231.time_valid"]);
 const MAX_SENSOR_READINGS = 64;
 const MAX_NESTING_DEPTH = 8;
+const MAX_DECODER_WARNINGS = 20;
+
+const SENSOR_STATUS_FIELDS: Record<string, {
+  label: string;
+  prefix: string;
+  orderBefore: string;
+}> = {
+  bme280: { label: "BME280 Sensor", prefix: "bme280.", orderBefore: "bme280.temperature_c" },
+  gy906: { label: "GY906 Sensor", prefix: "gy906.", orderBefore: "gy906.ambient_temperature_c" },
+  mpu6050: { label: "MPU6050 Sensor", prefix: "mpu6050.", orderBefore: "mpu6050.temperature_c" },
+  sht45: { label: "SHT45 Sensor", prefix: "sht45.", orderBefore: "sht45.temperature_c" },
+  mcp9808: { label: "CJMCU-9808 Sensor", prefix: "mcp9808.", orderBefore: "mcp9808.temperature_c" },
+  ds3231: { label: "DS3231 Sensor", prefix: "ds3231.", orderBefore: "ds3231.rtc_datetime_myt" },
+  solar_radiation: {
+    label: "Solar Irradiance",
+    prefix: "solar_radiation.",
+    orderBefore: "solar_radiation.irradiance_w_m2",
+  },
+  wind_speed: { label: "Wind Speed", prefix: "wind.", orderBefore: "wind.speed_m_s" },
+};
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -120,11 +143,45 @@ function flattenLeaves(
   return result;
 }
 
+function missingInvalidReadings(
+  payload: Record<string, unknown>,
+  leaves: Array<[string, unknown]>,
+): SensorReading[] {
+  const validity = isObject(payload.valid) ? payload.valid : null;
+  if (!validity) return [];
+
+  return Object.entries(SENSOR_STATUS_FIELDS).flatMap(([validityKey, definition]) => {
+    if (validity[validityKey] !== false) return [];
+    if (leaves.some(([path]) => path.startsWith(definition.prefix))) return [];
+
+    return [{
+      key: `${definition.prefix}__status`,
+      label: definition.label,
+      value: null,
+      formattedValue: "Invalid",
+      unit: null,
+      recognized: true,
+      valid: false,
+    }];
+  });
+}
+
+function readingOrder(reading: SensorReading) {
+  const knownOrder = SENSOR_FIELD_ORDER.indexOf(reading.key);
+  if (knownOrder !== -1) return knownOrder;
+
+  const status = Object.values(SENSOR_STATUS_FIELDS).find(
+    (definition) => reading.key === `${definition.prefix}__status`,
+  );
+  return status ? SENSOR_FIELD_ORDER.indexOf(status.orderBefore) : Number.MAX_SAFE_INTEGER;
+}
+
 export function getSensorReadings(payload: unknown): SensorReading[] {
   const decodedPayload = decodedPayloadFrom(payload);
   if (!decodedPayload) return [];
 
-  return flattenLeaves(decodedPayload)
+  const leaves = flattenLeaves(decodedPayload);
+  const readings = leaves
     .map(([key, value]) => {
       const known = SENSOR_FIELDS[key];
       const valid = sensorValidity(decodedPayload, key);
@@ -137,15 +194,27 @@ export function getSensorReadings(payload: unknown): SensorReading[] {
         recognized: Boolean(known),
         valid,
       };
-    })
-    .sort((left, right) => {
-      const leftOrder = SENSOR_FIELD_ORDER.indexOf(left.key);
-      const rightOrder = SENSOR_FIELD_ORDER.indexOf(right.key);
-      if (leftOrder === -1 && rightOrder === -1) return 0;
-      if (leftOrder === -1) return 1;
-      if (rightOrder === -1) return -1;
-      return leftOrder - rightOrder;
     });
+
+  return [...readings, ...missingInvalidReadings(decodedPayload, leaves)]
+    .sort((left, right) => readingOrder(left) - readingOrder(right));
+}
+
+export function getDecodedPayloadWarnings(payload: unknown) {
+  if (!isObject(payload)) return [];
+  const uplink = isObject(payload.uplink_message) ? payload.uplink_message : payload;
+  const localWarnings = uplink.decoded_payload == null && typeof uplink.frm_payload === "string"
+    ? decodeFrmPayload(uplink.frm_payload, typeof uplink.f_port === "number" ? uplink.f_port : null).warnings ?? []
+    : [];
+  const warnings = Array.isArray(uplink.decoded_payload_warnings)
+    ? [...uplink.decoded_payload_warnings, ...localWarnings]
+    : localWarnings;
+
+  return [...new Set(warnings
+    .filter((warning): warning is string => typeof warning === "string")
+    .map((warning) => warning.trim())
+    .filter(Boolean))]
+    .slice(0, MAX_DECODER_WARNINGS);
 }
 
 export function formatPayloadSummary(payload: unknown, maxFields = 4) {

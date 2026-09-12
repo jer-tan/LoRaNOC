@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 
 import { GatewayReceptions } from "@/components/dashboard/GatewayReceptions";
 import type { UplinkDetailResponse } from "@/lib/api-types";
+import { getDecodedPayloadWarnings } from "@/lib/formatters/sensors";
 import { formatExactTime } from "@/lib/formatters/time";
 import { formatBandwidthKHz, formatFrequencyMHz } from "@/lib/lorawan/radio";
 
@@ -56,6 +57,8 @@ export function PayloadInspector({ uplinkId, onClose }: { uplinkId: string; onCl
     window.setTimeout(() => setCopied(false), 1800);
   }
 
+  const decodedPayloadWarnings = getDecodedPayloadWarnings(data?.rawPayload);
+
   return (
     <>
       <button className="drawer-backdrop" aria-label="Close uplink details" onClick={onClose} />
@@ -96,6 +99,14 @@ export function PayloadInspector({ uplinkId, onClose }: { uplinkId: string; onCl
               </div>
 
               <div className="section-heading"><div className="section-title">Decoded Payload</div></div>
+              {decodedPayloadWarnings.length > 0 ? (
+                <div className="payload-warnings" role="status">
+                  <div className="payload-warnings-label">Decoder warning</div>
+                  <ul>
+                    {decodedPayloadWarnings.map((warning, index) => <li key={`${index}-${warning}`}>{warning}</li>)}
+                  </ul>
+                </div>
+              ) : null}
               <JsonBlock value={data.decodedPayload} />
 
               <div className="section-heading"><div className="section-title">Gateway Receptions</div><div className="section-meta">{data.gatewayReceptions.length} reception{data.gatewayReceptions.length === 1 ? "" : "s"}</div></div>

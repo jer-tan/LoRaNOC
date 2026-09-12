@@ -157,6 +157,8 @@ up.uplink_message
 
 The endpoint requires `end_device_ids` to associate telemetry with the correct device and `uplink_message` for the radio and sensor data. Selecting only `up.uplink_message` causes a `400 Invalid TTN uplink` response. Validation failures include field paths in the response and application logs so webhook configuration errors can be diagnosed without logging payload values.
 
+When TTN omits `decoded_payload`, the monitor decodes Base64 `frm_payload` on FPort 10 using the weather-station format: version 3 (44 bytes, including DS3231 RTC), version 4 (34 bytes), and version 5 (36 bytes, including CJMCU-9808 temperature). Sensor validity flags control which measurements are returned, and unavailable readings produce decoder warnings in the inspector. Existing TTN decoded output and the original request are preserved. The same fallback applies to previously stored raw-only uplinks in lists, device readings, details, and exports; no database backfill is required. Unsupported or malformed payloads remain available as raw data without fabricated readings. Uplink tables display the receive date and time in the viewer's local timezone.
+
 ## Send a development uplink
 
 Start the app, ensure `TTN_WEBHOOK_SECRET` is present in `.env.local`, then run:

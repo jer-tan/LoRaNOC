@@ -19,6 +19,7 @@ import {
 
 import { db } from "@/db";
 import { ttnGatewayReceptions, ttnUplinks } from "@/db/schema";
+import { resolveDecodedPayload } from "@/lib/ttn/decoder";
 import type {
   DeviceDetail,
   DeviceSummary,
@@ -60,6 +61,7 @@ function listItem(row: {
   spreadingFactor: number | null;
   bandwidth: number | null;
   decodedPayload: unknown;
+  frmPayload: string | null;
 }): UplinkListItem {
   return {
     id: row.id.toString(),
@@ -77,7 +79,7 @@ function listItem(row: {
     bandwidth: row.bandwidth,
     dataRate: deriveAs923DataRate(row.spreadingFactor, row.bandwidth),
     channel: deriveAs920923Channel(row.frequency),
-    decodedPayload: row.decodedPayload,
+    decodedPayload: resolveDecodedPayload(row),
   };
 }
 
@@ -96,6 +98,7 @@ const listSelection = {
   spreadingFactor: ttnUplinks.spreadingFactor,
   bandwidth: ttnUplinks.bandwidth,
   decodedPayload: ttnUplinks.decodedPayload,
+  frmPayload: ttnUplinks.frmPayload,
 };
 
 export async function listUplinks(input: {
@@ -326,7 +329,7 @@ export async function getDeviceDetail(deviceId: string): Promise<DeviceDetail | 
     lastRssi: latest.rssi,
     lastSnr: latest.snr,
     gatewayId: latest.gatewayId,
-    latestDecodedPayload: latest.decodedPayload,
+    latestDecodedPayload: resolveDecodedPayload(latest),
     latestUplinkId: latest.id.toString(),
     recentGatewayReceptions: receptionRows.map((row) => serializeGateway(row.reception)),
     dataRateDistribution: AS923_LORA_DATA_RATES.map((definition) => ({

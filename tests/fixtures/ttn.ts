@@ -28,48 +28,42 @@ interface TestUplink {
 export function sampleWeatherStationDecodedPayload() {
   return {
     bme280: {
-      pressure_hpa: 1013.2,
-      relative_humidity_percent: 45.67,
-      temperature_c: -1.23,
-    },
-    ds3231: {
-      rtc_datetime_myt: "2026-09-02T15:34:56+08:00",
-      temperature_c: -0.25,
-      time_valid: true,
+      pressure_hpa: 1006.1,
+      relative_humidity_percent: 47.19,
+      temperature_c: 22.83,
     },
     gy906: {
-      ambient_temperature_c: 24.56,
-      object_temperature_c: 35.67,
+      ambient_temperature_c: 23.17,
+      object_temperature_c: 23.33,
     },
     mpu6050: {
-      acceleration_g: { x: -1.001, y: 0.002, z: 0.999 },
-      gyroscope_dps: { x: -12.34, y: 56.78, z: -0.01 },
-      temperature_c: 26.5,
+      acceleration_g: { x: 0.087, y: -0.078, z: 1.055 },
+      gyroscope_dps: { x: -2, y: -0.6, z: -2.09 },
+      temperature_c: 23.89,
     },
-    payload_version: 3,
+    payload_version: 4,
     sht45: {
-      relative_humidity_percent: 56.78,
-      temperature_c: -12.34,
+      relative_humidity_percent: 53.23,
+      temperature_c: 22.75,
     },
-    solar_radiation: { irradiance_w_m2: 987.6 },
     valid: {
       bme280: true,
-      ds3231: true,
       gy906: true,
       mpu6050: true,
       sht45: true,
-      solar_radiation: true,
+      solar_radiation: false,
       wind_speed: true,
     },
-    wind: { speed_km_h: 44.42, speed_m_s: 12.34 },
+    wind: { speed_km_h: 0, speed_m_s: 0 },
   };
 }
 
 export function sampleWeatherStationUplinkMessage() {
   return {
     f_port: 10,
-    frm_payload: "A38A+y4WLgmYDe//hRHXJ5T8FwACA+f7LhYu//8KWgfqCQIPIjj/5yaUBNI=",
+    frm_payload: "BC8I4xTLCQ0JHQjrEm8nTQBX/7IEH/84/8T/LwlVAAAAAA==",
     decoded_payload: sampleWeatherStationDecodedPayload(),
+    decoded_payload_warnings: ["RS485 solar-radiation reading unavailable"],
     rx_metadata: [
       {
         gateway_ids: { gateway_id: "test" },

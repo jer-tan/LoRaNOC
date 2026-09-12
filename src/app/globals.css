@@ -219,6 +219,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .detail-label { color: var(--signal-muted); text-transform: uppercase; letter-spacing: .08em; font-size: 9px; }
 .detail-value { margin-top: 6px; color: var(--signal-ink); font-size: 12px; overflow-wrap: anywhere; }
 .json-view { margin: 0; max-height: 420px; overflow: auto; padding: 14px; border: 1px solid var(--trace-line); border-radius: 6px; background: var(--spectrum-inset); color: color-mix(in srgb, var(--packet-green) 68%, var(--signal-ink)); font: 11px/1.65 "IBM Plex Mono", monospace; tab-size: 2; }
+.payload-warnings { margin-bottom: 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--airtime-amber) 24%, transparent); border-radius: 6px; background: var(--airtime-amber-dim); color: var(--airtime-amber); font-size: 12px; }
+.payload-warnings-label { margin-bottom: 3px; font-size: 9px; font-weight: 650; letter-spacing: .1em; text-transform: uppercase; }
+.payload-warnings ul { margin: 0; padding-left: 18px; }
 .json-actions { display: flex; align-items: center; gap: 8px; }
 .gateway-list { display: grid; gap: 6px; }
 .gateway-row { min-height: 54px; display: grid; grid-template-columns: minmax(0,1.5fr) repeat(3,minmax(72px,.5fr)); align-items: center; gap: 10px; padding: 8px 11px; border: 1px solid var(--trace-line); background: var(--spectrum-raised); border-radius: 6px; }

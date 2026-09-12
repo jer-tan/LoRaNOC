@@ -1,4 +1,5 @@
 import { createDeduplicationId } from "@/lib/ttn/deduplication";
+import { resolveDecodedPayload } from "@/lib/ttn/decoder";
 import type {
   JsonObject,
   JsonValue,
@@ -67,7 +68,11 @@ export function parseTTNUplink(input: unknown): ParsedTTNUplink {
     fPort: asInteger(uplink.f_port),
     fCnt: asBigInt(uplink.f_cnt),
     frmPayload: uplink.frm_payload ?? null,
-    decodedPayload: (uplink.decoded_payload as JsonValue | undefined) ?? null,
+    decodedPayload: resolveDecodedPayload({
+      decodedPayload: uplink.decoded_payload,
+      frmPayload: uplink.frm_payload ?? null,
+      fPort: asInteger(uplink.f_port),
+    }) as JsonValue | null,
     rawPayload: payload as JsonObject,
     gatewayId: strongestGateway?.gatewayId ?? null,
     rssi: strongestGateway?.rssi ?? null,

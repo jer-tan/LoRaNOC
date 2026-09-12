@@ -41,7 +41,18 @@ describe("TTN uplink parsing", () => {
     expect(parsed.decodedPayload).toMatchObject({ unknown_probe: { channel: 7, value: true } });
   });
 
-  it("preserves the complete version 3 weather-station payload", () => {
+  it("extracts sensor readings from raw bytes when TTN has no decoded payload", () => {
+    const raw = sampleTTNUplink();
+    raw.uplink_message = sampleWeatherStationUplinkMessage();
+    delete raw.uplink_message.decoded_payload;
+
+    const parsed = parseTTNUplink(raw);
+    expect(parsed.decodedPayload).toEqual(sampleWeatherStationDecodedPayload());
+    expect(parsed.rawPayload).toEqual(raw);
+    expect(raw.uplink_message.decoded_payload).toBeUndefined();
+  });
+
+  it("preserves the complete version 4 weather-station payload and decoder warnings", () => {
     const raw = sampleTTNUplink();
     raw.uplink_message = sampleWeatherStationUplinkMessage();
 
@@ -57,12 +68,19 @@ describe("TTN uplink parsing", () => {
     expect(parsed.bandwidth).toBe(125_000);
     expect(parsed.decodedPayload).toEqual(sampleWeatherStationDecodedPayload());
     expect(parsed.decodedPayload).toMatchObject({
-      bme280: { temperature_c: -1.23 },
+      payload_version: 4,
+      bme280: { temperature_c: 22.83 },
       mpu6050: {
-        acceleration_g: { x: -1.001 },
-        gyroscope_dps: { x: -12.34, z: -0.01 },
+        acceleration_g: { x: 0.087, y: -0.078 },
+        gyroscope_dps: { x: -2, z: -2.09 },
       },
-      sht45: { temperature_c: -12.34 },
+      sht45: { temperature_c: 22.75 },
+      valid: { solar_radiation: false },
+    });
+    expect(parsed.rawPayload).toMatchObject({
+      uplink_message: {
+        decoded_payload_warnings: ["RS485 solar-radiation reading unavailable"],
+      },
     });
   });
 

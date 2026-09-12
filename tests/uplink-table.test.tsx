@@ -35,5 +35,10 @@ describe("uplink table radio metadata", () => {
     expect(html).toContain("Ch0");
     expect(html).toContain("SF7 / 125 kHz");
     expect(html).toContain("923.2 MHz");
+    expect(html).toContain("<th>Date / Time</th>");
+    const displayedDateTime = new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium", timeStyle: "medium",
+    }).format(new Date("2026-08-25T12:00:00.000Z"));
+    expect(html).toContain(`>${displayedDateTime}</td>`);
   });
 });

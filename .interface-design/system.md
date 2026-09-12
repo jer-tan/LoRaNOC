@@ -148,6 +148,16 @@ Color is scarce. Navy establishes institutional identity, teal communicates FCRI
 - Hover uses the shared interaction surface.
 - New packets receive a temporary teal inset trace and subtle surface tint, never flashing.
 
+### Sensor reading grid
+
+- Flatten versioned nested decoded payloads into individual, explicitly labelled readings; sensor names stay in labels where measurements would otherwise be ambiguous.
+- Use the payload's engineering units verbatim in compact notation: `°C`, `%`, `hPa`, `W/m²`, `m/s`, `km/h`, `g`, and `°/s`.
+- Treat `payload_version`, `valid`, and device-specific validity fields as control metadata rather than ordinary reading cards.
+- When a validity flag is false, never present the associated numeric value as trustworthy. Show `Invalid` with the shared fault-red token; if the failed sensor's measurement is omitted, synthesize one status card so the failure remains visible.
+- Decoder warnings use the shared amber warning treatment in uplink details and remain part of the preserved raw request for research traceability.
+- Keep legacy flat sensor fields compatible. Bound recursive flattening by depth and reading count so malformed decoded data cannot overwhelm the device page.
+- Reading cards use the established compact instrument geometry: minimum 170px grid columns, 8px gaps, 92px card height, 14px padding, quiet semantic borders, muted uppercase labels, and monospaced tabular values.
+
 ### Login composition
 
 - Desktop split: approximately 59/41 between institutional context and form.
