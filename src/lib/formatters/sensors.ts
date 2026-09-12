@@ -15,7 +15,7 @@ interface SensorFieldDefinition {
   unit: string | null;
 }
 
-const SENSOR_FIELDS: Record<string, SensorFieldDefinition> = {
+export const SENSOR_FIELDS: Record<string, SensorFieldDefinition> = {
   // Current, versioned weather-station payload.
   "bme280.temperature_c": { label: "BME280 Temperature", unit: "°C" },
   "bme280.relative_humidity_percent": { label: "BME280 Humidity", unit: "%" },
