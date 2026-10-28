@@ -27,6 +27,7 @@ export function AppShell({ session, children }: { session: AuthSession; children
           <nav className="console-nav" aria-label="Primary navigation">
             <Link href="/">Uplinks</Link>
             <Link href="/devices">Devices</Link>
+            <Link href="/api-docs">API docs</Link>
             {isAdminRole(session.user.role) ? <Link href="/accounts">Accounts</Link> : null}
           </nav>
           <div className="header-spacer" />

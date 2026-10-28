@@ -24,6 +24,7 @@ vi.mock("next/navigation", async (importOriginal) => {
 
 import DashboardPage from "@/app/(monitor)/page";
 import AccountsPage from "@/app/(monitor)/accounts/page";
+import ApiDocsPage from "@/app/(monitor)/api-docs/page";
 import DevicePage from "@/app/(monitor)/devices/[deviceId]/page";
 import DevicesPage from "@/app/(monitor)/devices/page";
 
@@ -49,6 +50,13 @@ describe("server page authorization", () => {
     mocks.requireSession.mockRejectedValueOnce(new Error("REDIRECT:/login"));
     await expect(DevicesPage()).rejects.toThrow("REDIRECT:/login");
     expect(mocks.listDevices).not.toHaveBeenCalled();
+  });
+
+  it("requires a session to view the API documentation", async () => {
+    mocks.requireSession.mockRejectedValueOnce(new Error("REDIRECT:/login"));
+    await expect(ApiDocsPage()).rejects.toThrow("REDIRECT:/login");
+    mocks.requireSession.mockResolvedValueOnce({ user: { id: "user-1" } });
+    expect(await ApiDocsPage()).toBeTruthy();
   });
 
   it("renders dashboard and device pages for an authenticated Better Auth user", async () => {

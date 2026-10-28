@@ -212,6 +212,7 @@ If any telemetry request returns `401`, polling stops and the browser returns to
 | `GET /api/devices` | Better Auth session required |
 | `GET /api/devices/[deviceId]` | Better Auth session required |
 | `GET /api/devices/[deviceId]/history` | Better Auth session required; sensor history by LoRaWAN session |
+| `GET /api/devices/[deviceId]/readings` | Better Auth session required; latest and historical status and decoded readings |
 | `GET /api/stats` | Better Auth session required |
 | `GET`, `POST`, `PATCH`, `DELETE /api/admin/users` | Better Auth administrator required |
 | `/`, `/devices`, `/devices/*` | Server-validated Better Auth session required |
@@ -219,6 +220,52 @@ If any telemetry request returns `401`, polling stops and the browser returns to
 | `/login` | Public; authenticated users redirect to `/` |
 
 Every telemetry API validates the database-backed session independently. Account administration is independently gated by `requireApiAdmin`, and Better Auth checks the admin permission again when its admin-plugin APIs run. The shared checks in `src/lib/require-session.ts` remain the extension point for future Engineer and Viewer permissions.
+
+### Device readings API
+
+`GET /api/devices/{deviceId}/readings` returns a device's latest reading and inferred online status together with a page of historical readings. Use `GET /api/devices` to discover device IDs. The endpoint requires a Better Auth session belonging to an existing user or administrator; it does not accept the TTN webhook secret as a credential. Apply the latest database migration with `pnpm db:migrate` before deploying, to add an index for historical lookups.
+
+Open **API docs** in the dashboard navigation to build and send a request using your current session, inspect the response, copy a curl example, or download the OpenAPI contract. On small screens, **API documentation** is available from the account menu.
+
+For a command-line client, sign in with an existing account and save the session cookie. The prompts below avoid placing the password in the shell history, and `mktemp` creates a private cookie file:
+
+```bash
+export LORANOC_URL="http://localhost:3000"
+LORANOC_COOKIES="$(mktemp)"
+python3 -c 'import getpass, json, sys; print("Email: ", end="", file=sys.stderr, flush=True); print(json.dumps({"email": input(), "password": getpass.getpass()}))' | \
+  curl --fail-with-body --silent --show-error \
+    --cookie-jar "$LORANOC_COOKIES" \
+    --header "Content-Type: application/json" \
+    --header "Origin: $LORANOC_URL" \
+    --data-binary @- "$LORANOC_URL/api/auth/sign-in/email" --output /dev/null
+
+# Current status and latest reading; the response also includes one history item.
+curl --fail-with-body --silent --show-error --cookie "$LORANOC_COOKIES" \
+  "$LORANOC_URL/api/devices/uhi-node-01/readings?limit=1"
+
+# A historical snapshot and a page of readings in a date range.
+curl --fail-with-body --silent --show-error --cookie "$LORANOC_COOKIES" --get \
+  --data-urlencode 'at=2026-09-12T12:00:00Z' \
+  --data-urlencode 'since=2026-09-01T00:00:00Z' \
+  --data-urlencode 'until=2026-09-12T12:00:00Z' \
+  --data-urlencode 'limit=50' \
+  "$LORANOC_URL/api/devices/uhi-node-01/readings"
+
+rm "$LORANOC_COOKIES" # when finished
+```
+
+The parameters are:
+
+- `at` — optional ISO 8601 timestamp with timezone, no later than the current time. Defaults to the request time. The snapshot includes only uplinks received by the application on or before this time.
+- `since`, `until` — optional inclusive ISO 8601 timestamps with timezone, applied to history only using TTN's receive time, or the application receive time when TTN's is absent. `since` must be no later than `until`.
+- `limit` — history page size, 1–100; defaults to 50.
+- `beforeId` — positive uplink ID cursor returned by a previous page. IDs are decimal strings; pass them without converting to JavaScript numbers.
+
+The response's `asOf` anchors the snapshot. `status.state` is `online` when the application received an uplink less than 300 seconds before `asOf`, `offline` otherwise, or `unknown` when the device has no reading by that time. This is inferred from received uplinks, not a stored connectivity log or proof that the device was powered on. `latest` is the most recent uplink received by `asOf`, regardless of the history date filters and cursor. It is `null` for an `unknown` snapshot. A device with no stored uplinks returns `404`.
+
+`history.items` includes uplinks across all LoRaWAN sessions, ordered by descending uplink ID; receive timestamps can be out of order. Each item's `decodedPayload` preserves the full available decoded JSON, including sensor validity and other status fields; it can be `null` when the payload cannot be decoded. For FPort 10 weather-station records with no stored decoded payload, the version 3–5 fallback decoder is applied. The application receive timestamp is available as `serverReceivedAt`, and `receivedAt` is TTN's timestamp with the same fallback used by the filters.
+
+When `history.hasMore` is true, request the next page with `beforeId=history.nextBeforeId`, retaining the same date filters and setting `at` to the first response's `asOf` to retain the same time cutoff. Concurrent commits or deletions can still change the stored results. `nextBeforeId` is `null` on the last page. The endpoint returns `400` for invalid parameters, `401` for missing or expired sessions, and `500` for database failures using `application/problem+json`; all responses are non-cacheable. See the complete [OpenAPI contract](docs/device-readings.openapi.yml) for schemas and examples. The existing `/api` contract is additive; future breaking changes will use a new versioned base path. Deployments should apply per-session or per-IP rate limits to protect public instances.
 
 ### Device sensor history
 

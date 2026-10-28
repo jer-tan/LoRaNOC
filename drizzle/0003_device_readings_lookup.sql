@@ -1,0 +1,1 @@
+CREATE INDEX "ttn_uplinks_device_server_received_idx" ON "ttn_uplinks" USING btree ("device_id","server_received_at" DESC NULLS LAST,"id" DESC NULLS LAST);

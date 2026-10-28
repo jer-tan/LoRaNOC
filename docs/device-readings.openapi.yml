@@ -1,0 +1,258 @@
+openapi: 3.1.0
+info:
+  title: LoRaNOC Device Readings API
+  version: 1.0.0
+  description: |
+    Retrieve a device's inferred connectivity status, latest decoded reading,
+    and a paginated history across LoRaWAN sessions. This is an additive
+    contract under the existing /api base path. A future breaking revision
+    will use a new versioned base path. Deployments should apply per-session
+    or per-IP rate limits to public instances.
+servers:
+  - url: /api
+paths:
+  /devices/{deviceId}/readings:
+    get:
+      operationId: getDeviceReadings
+      summary: Get a device snapshot and historical readings
+      description: |
+        The status and latest reading are evaluated at `at`, or at request
+        time if `at` is omitted. History is restricted to uplinks received by
+        the application by that time. History filters and the cursor do not
+        change the snapshot. Copy the returned `asOf` into `at` on later pages
+        to retain the same time cutoff. Concurrent commits or deletions can
+        still change the stored results. Historical connectivity is inferred
+        from uplink receive times and is not a stored status log.
+      security:
+        - SessionCookie: []
+        - SecureSessionCookie: []
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          description: Exact device ID; URL-encode it when necessary.
+          schema: { type: string, minLength: 1, maxLength: 255 }
+          example: uhi-node-01
+        - name: at
+          in: query
+          description: |
+            Snapshot time, including a timezone. Must not be later than the
+            request time. Defaults to the time of the request.
+          schema: { type: string, format: date-time }
+          example: "2026-09-12T12:00:00Z"
+        - name: since
+          in: query
+          description: |
+            Inclusive lower bound on each history item's receivedAt. Must be
+            no later than until. Does not filter status or latest.
+          schema: { type: string, format: date-time }
+          example: "2026-09-01T00:00:00Z"
+        - name: until
+          in: query
+          description: |
+            Inclusive upper bound on each history item's receivedAt. Does not
+            filter status or latest.
+          schema: { type: string, format: date-time }
+          example: "2026-09-12T12:00:00Z"
+        - name: limit
+          in: query
+          description: Maximum number of history items.
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: beforeId
+          in: query
+          description: |
+            Exclusive uplink ID cursor from history.nextBeforeId. Keep the
+            same filters and use the original asOf as at on subsequent pages.
+            The maximum value is 9223372036854775807.
+          schema: { type: string, pattern: "^[1-9][0-9]{0,18}$" }
+          example: "41"
+      responses:
+        "200":
+          description: The device snapshot and one history page.
+          headers:
+            Cache-Control:
+              description: The response is private and must not be cached.
+              schema: { type: string, example: "private, no-store, max-age=0" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeviceReadings" }
+              examples:
+                current:
+                  value:
+                    deviceId: uhi-node-01
+                    asOf: "2026-09-12T12:01:00.000Z"
+                    status:
+                      state: online
+                      lastReceivedAt: "2026-09-12T12:00:00.000Z"
+                      onlineWindowSeconds: 300
+                    latest:
+                      id: "42"
+                      applicationId: uhi-monitor
+                      receivedAt: "2026-09-12T11:59:59.000Z"
+                      serverReceivedAt: "2026-09-12T12:00:00.000Z"
+                      fCnt: "152"
+                      fPort: 10
+                      gatewayId: campus-gateway-01
+                      rssi: -82
+                      snr: 7.5
+                      decodedPayload:
+                        valid: { sht45: true }
+                        sht45: { temperature_c: 31.4, relative_humidity_percent: 60.2 }
+                    history:
+                      items:
+                        - id: "42"
+                          applicationId: uhi-monitor
+                          receivedAt: "2026-09-12T11:59:59.000Z"
+                          serverReceivedAt: "2026-09-12T12:00:00.000Z"
+                          fCnt: "152"
+                          fPort: 10
+                          gatewayId: campus-gateway-01
+                          rssi: -82
+                          snr: 7.5
+                          decodedPayload:
+                            valid: { sht45: true }
+                            sht45: { temperature_c: 31.4, relative_humidity_percent: 60.2 }
+                      hasMore: true
+                      nextBeforeId: "42"
+        "400":
+          description: Invalid device ID, query parameters, timestamp range, or cursor.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              example:
+                type: /api/problems/invalid-device-readings-query
+                title: Invalid Device Readings Query
+                status: 400
+                detail: "Use a valid device ID, unique supported parameters, timezone-aware timestamps with since no later than until and at no later than now, a positive 64-bit beforeId, and a limit of 1–100."
+                instance: /api/devices/uhi-node-01/readings
+        "401":
+          description: A valid Better Auth session is required.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              example:
+                type: /api/problems/authentication-required
+                title: Authentication Required
+                status: 401
+                detail: Sign in before requesting device readings.
+                instance: /api/devices/uhi-node-01/readings
+        "404":
+          description: No uplinks are stored for this device ID.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              example:
+                type: /api/problems/device-not-found
+                title: Device Not Found
+                status: 404
+                detail: No uplinks are stored for this device ID.
+                instance: /api/devices/uhi-node-01/readings
+        "500":
+          description: The server could not load device readings.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              example:
+                type: /api/problems/device-readings-failed
+                title: Device Readings Unavailable
+                status: 500
+                detail: The readings could not be loaded. Try again later.
+                instance: /api/devices/uhi-node-01/readings
+components:
+  securitySchemes:
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: better-auth.session_token
+      description: Better Auth session cookie for HTTP deployments.
+    SecureSessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Secure-better-auth.session_token
+      description: Better Auth session cookie for HTTPS deployments.
+  schemas:
+    DeviceReadings:
+      type: object
+      additionalProperties: false
+      required: [deviceId, asOf, status, latest, history]
+      properties:
+        deviceId: { type: string }
+        asOf:
+          type: string
+          format: date-time
+          description: Snapshot time; reuse as the at parameter to retain the cutoff on later pages.
+        status: { $ref: "#/components/schemas/DeviceStatus" }
+        latest:
+          description: |
+            Most recent application-received uplink at asOf, independent of
+            history filters. Null when the device had no readings by asOf.
+          anyOf:
+            - $ref: "#/components/schemas/Reading"
+            - type: "null"
+        history: { $ref: "#/components/schemas/ReadingHistory" }
+    DeviceStatus:
+      type: object
+      additionalProperties: false
+      required: [state, lastReceivedAt, onlineWindowSeconds]
+      properties:
+        state:
+          type: string
+          enum: [online, offline, unknown]
+          description: |
+            Online if the latest uplink arrived less than 300 seconds before
+            asOf; offline at or after 300 seconds; unknown if no uplink had
+            arrived by asOf. This is an inference, not a stored status event.
+        lastReceivedAt:
+          type: [string, "null"]
+          format: date-time
+          description: Application receive time of the latest uplink at asOf.
+        onlineWindowSeconds: { type: integer, const: 300 }
+    ReadingHistory:
+      type: object
+      additionalProperties: false
+      required: [items, hasMore, nextBeforeId]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          description: Uplinks in descending ID order across all sessions.
+          items: { $ref: "#/components/schemas/Reading" }
+        hasMore: { type: boolean }
+        nextBeforeId:
+          type: [string, "null"]
+          pattern: "^[1-9][0-9]*$"
+          description: Pass as beforeId when hasMore is true; null otherwise.
+    Reading:
+      type: object
+      additionalProperties: false
+      required: [id, applicationId, receivedAt, serverReceivedAt, fCnt, fPort, gatewayId, rssi, snr, decodedPayload]
+      properties:
+        id: { type: string, pattern: "^[1-9][0-9]*$", description: Uplink ID represented as a decimal string. }
+        applicationId: { type: [string, "null"] }
+        receivedAt:
+          type: string
+          format: date-time
+          description: TTN receive time, falling back to application receive time.
+        serverReceivedAt:
+          type: string
+          format: date-time
+          description: Application receive time used for status and snapshot cutoff.
+        fCnt: { type: [string, "null"], pattern: "^[0-9]+$" }
+        fPort: { type: [integer, "null"], minimum: 0, maximum: 255 }
+        gatewayId: { type: [string, "null"] }
+        rssi: { type: [number, "null"] }
+        snr: { type: [number, "null"] }
+        decodedPayload:
+          description: |
+            Complete available decoded JSON including sensor validity fields.
+            For supported FPort 10 payloads a decoder is used when stored
+            output is missing. Null when no decoded output is available.
+    Problem:
+      type: object
+      required: [type, title, status, detail, instance]
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string, format: uri-reference }

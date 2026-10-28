@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, LogOut, UsersRound } from "lucide-react";
+import { BookOpen, ChevronDown, LogOut, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -40,7 +40,9 @@ export function UserMenu({ name, email, canManageAccounts }: { name: string; ema
       </button>
       {open ? (
         <div className="user-popover" role="menu">
-          {canManageAccounts ? <><Link className="menu-item" href="/accounts" role="menuitem" onClick={() => setOpen(false)}><UsersRound size={15} /> Manage accounts</Link><div className="menu-divider" /></> : null}
+          <Link className="menu-item" href="/api-docs" role="menuitem" onClick={() => setOpen(false)}><BookOpen size={15} /> API documentation</Link>
+          {canManageAccounts ? <Link className="menu-item" href="/accounts" role="menuitem" onClick={() => setOpen(false)}><UsersRound size={15} /> Manage accounts</Link> : null}
+          <div className="menu-divider" />
           <button className="menu-item danger" type="button" role="menuitem" onClick={handleSignOut} disabled={busy}>
             <LogOut size={15} /> {busy ? "Signing out…" : "Sign Out"}
           </button>

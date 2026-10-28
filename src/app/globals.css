@@ -401,6 +401,69 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .drawer-notice { margin: 0 0 18px; }
 .account-drawer-footer { min-height: 68px; padding: 12px 20px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--trace-line); background: var(--spectrum-raised); }
 
+.api-docs-layout { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(300px, .85fr); align-items: start; gap: 16px; }
+.api-docs-main, .api-docs-aside { display: grid; min-width: 0; gap: 16px; }
+.api-docs code { font-family: "IBM Plex Mono", monospace; }
+.api-endpoint, .api-reference-section, .api-response, .api-guide-section { min-width: 0; overflow: hidden; }
+.api-endpoint-heading, .api-panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px; }
+.api-endpoint-heading h2, .api-panel-heading h2, .api-guide-section h2 { margin: 4px 0 0; color: var(--brand-heading); font-size: 16px; line-height: 1.3; font-weight: 650; }
+.api-endpoint-heading p, .api-section-heading p, .api-guide-section p { margin: 5px 0 0; color: var(--signal-secondary); font-size: 12px; line-height: 1.55; }
+.api-spec-link { flex: none; white-space: nowrap; }
+.api-route { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 20px; border-top: 1px solid var(--trace-line); border-bottom: 1px solid var(--trace-line); background: var(--spectrum-raised); }
+.api-route code { min-width: 0; color: var(--signal-ink); font-size: 12px; overflow-wrap: anywhere; }
+.api-method { color: var(--packet-green); font: 650 11px/1.4 "IBM Plex Mono", monospace; }
+.api-request-form { padding: 20px; }
+.api-section-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 20px; }
+.api-section-heading h3 { margin: 0; font-size: 14px; font-weight: 650; }
+.api-session-label { display: inline-flex; align-items: center; gap: 8px; color: var(--packet-green); font-size: 11px; white-space: nowrap; }
+.api-session-label .status-dot { width: 5px; height: 5px; }
+.api-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.api-field { min-width: 0; display: grid; gap: 6px; align-content: start; }
+.api-field label { color: var(--signal-ink); font-size: 12px; font-weight: 600; }
+.api-field label span { margin-left: 4px; color: var(--signal-muted); font-size: 10px; font-weight: 500; }
+.api-field .control { width: 100%; min-width: 0; font-size: 12px; }
+.api-field .control::placeholder { color: var(--signal-muted); opacity: .8; }
+.api-field small { color: var(--signal-muted); font-size: 11px; }
+.api-field a, .api-response-error a { color: var(--packet-green); text-decoration: underline; text-underline-offset: 2px; }
+.api-field-error { margin: 12px 0 0; color: var(--fault-red); font-size: 12px; }
+.api-timestamp-note { margin: 16px 0; color: var(--signal-muted); font-size: 11px; }
+.api-request-preview { min-width: 0; padding: 12px; border: 1px solid var(--trace-line); border-radius: 5px; background: var(--spectrum-inset); }
+.api-preview-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+.api-request-preview > code { display: block; color: var(--signal-secondary); font-size: 11px; overflow-wrap: anywhere; }
+.api-request-actions { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 16px; }
+.api-request-actions > span { color: var(--signal-muted); font-size: 11px; }
+.api-response .api-panel-heading, .api-reference-section .api-panel-heading { border-bottom: 1px solid var(--trace-line); }
+.api-result-status { padding: 3px 7px; border-radius: 4px; background: var(--packet-green-dim); color: var(--packet-green); font: 600 11px "IBM Plex Mono", monospace; }
+.api-result-status.error { background: color-mix(in srgb, var(--fault-red) 8%, transparent); color: var(--fault-red); }
+.api-response-empty { min-height: 112px; display: grid; align-content: center; gap: 4px; padding: 20px; }
+.api-response-empty strong { font-size: 12px; font-weight: 600; }
+.api-response-empty span, .api-response-path { color: var(--signal-muted); font-size: 11px; }
+.api-response-path { margin: 16px 20px 0; overflow-wrap: anywhere; }
+.api-result-body { margin: 12px 20px 20px; }
+.api-response-error { margin: 16px 20px; color: var(--fault-red); font-size: 12px; }
+.api-parameter-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
+.api-parameter-table th { padding: 10px 20px; color: var(--signal-muted); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+.api-parameter-table td { padding: 12px 20px; border-top: 1px solid var(--row-line); color: var(--signal-secondary); vertical-align: top; }
+.api-parameter-table td:first-child { color: var(--signal-ink); white-space: nowrap; }
+.api-parameter-table td:nth-child(2) { color: var(--signal-muted); font-size: 11px; white-space: nowrap; }
+.api-reference-note { margin: 0; padding: 14px 20px; border-top: 1px solid var(--trace-line); color: var(--signal-muted); font-size: 11px; line-height: 1.6; }
+.api-guide-section { padding: 20px; }
+.api-guide-section h2 { margin-bottom: 8px; }
+.api-guide-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.api-guide-heading h2 { margin-bottom: 0; }
+.api-guide-section p + p { margin-top: 10px; }
+.api-details { margin-top: 14px; border-top: 1px solid var(--trace-line); padding-top: 12px; }
+.api-details summary { color: var(--signal-ink); cursor: pointer; font-size: 12px; font-weight: 600; }
+.api-code { margin-top: 12px; max-height: 360px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.api-copy { min-height: 30px; padding: 0 8px; }
+.api-copy-message { display: block; min-height: 16px; margin-top: 4px; color: var(--signal-muted); font-size: 10px; }
+.api-guide-list { display: grid; gap: 10px; margin: 12px 0; padding-left: 18px; color: var(--signal-secondary); font-size: 12px; line-height: 1.55; }
+.api-guide-list code, .api-guide-section p code, .api-reference-note code { color: var(--signal-ink); font-size: 11px; overflow-wrap: anywhere; }
+.api-status-list { margin: 12px 0 0; }
+.api-status-list div { display: grid; grid-template-columns: 40px 1fr; gap: 8px; padding: 8px 0; border-top: 1px solid var(--row-line); }
+.api-status-list dt { color: var(--signal-ink); font: 600 11px/1.5 "IBM Plex Mono", monospace; }
+.api-status-list dd { margin: 0; color: var(--signal-secondary); font-size: 12px; }
+
 .skeleton { position: relative; overflow: hidden; background: var(--interaction-hover); border-radius: 4px; }
 .skeleton::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg,transparent,var(--shimmer),transparent); animation: shimmer 1.5s infinite; }
 .error-page { min-height: 70vh; display: grid; place-items: center; text-align: center; padding: 32px; }
@@ -411,7 +474,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes shimmer { to { transform: translateX(100%); } }
 
+@media (max-width: 1100px) {
+  .console-header-inner { gap: 16px; }
+  .brand-lockup { min-width: 0; }
+  .product-lockup { display: none; }
+}
 @media (max-width: 900px) {
+  .api-docs-layout { grid-template-columns: minmax(0, 1fr); }
+  .api-docs-aside { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .login-page { grid-template-columns: 1fr; }
   .login-context { min-height: 260px; padding: 28px; border-right: 0; border-bottom: 1px solid var(--trace-line); }
   .login-headline { font-size: 35px; }
@@ -422,10 +492,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .device-header-grid { grid-template-columns: repeat(3,1fr); }
   .device-identity { grid-column: 1 / -1; }
   .user-copy { display: none; }
-  .brand-lockup { min-width: 430px; }
-  .product-lockup { display: none; }
 }
 @media (max-width: 680px) {
+  .api-docs-aside, .api-fields { grid-template-columns: minmax(0, 1fr); }
+  .api-endpoint-heading, .api-section-heading { flex-wrap: wrap; }
+  .api-request-actions { align-items: stretch; flex-direction: column; }
+  .api-request-actions .button { width: 100%; }
+  .api-parameter-table { min-width: 540px; }
   .console-header-inner { padding: 0 14px; gap: 8px; }
   .brand-lockup { min-width: 0; flex: 1; }
   .brand-subtitle, .console-nav { display: none; }

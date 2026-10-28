@@ -47,6 +47,11 @@ export const ttnUplinks = pgTable(
     index("ttn_uplinks_created_at_idx").on(table.createdAt.desc()),
     index("ttn_uplinks_device_received_idx").on(table.deviceId, table.receivedAt.desc()),
     index("ttn_uplinks_device_id_cursor_idx").on(table.deviceId, table.id.desc()),
+    index("ttn_uplinks_device_server_received_idx").on(
+      table.deviceId,
+      table.serverReceivedAt.desc(),
+      table.id.desc(),
+    ),
   ],
 );
 

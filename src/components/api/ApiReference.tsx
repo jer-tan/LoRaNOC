@@ -1,0 +1,250 @@
+"use client";
+
+import { ArrowDownToLine, Check, Copy, LoaderCircle, Send } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+
+import { buildDeviceReadingsPath, fetchDeviceReadings, type DeviceReadingsRequest, type DeviceReadingsResult } from "@/lib/device-readings-request";
+
+const initialRequest: DeviceReadingsRequest = {
+  deviceId: "",
+  at: "",
+  since: "",
+  until: "",
+  beforeId: "",
+  limit: "50",
+};
+
+const parameters = [
+  { name: "at", type: "timestamp", description: "Snapshot time. Defaults to now; must not be in the future." },
+  { name: "since", type: "timestamp", description: "Inclusive start of the history range." },
+  { name: "until", type: "timestamp", description: "Inclusive end of the history range. Must be on or after since." },
+  { name: "beforeId", type: "string", description: "Exclusive cursor from history.nextBeforeId for the next page." },
+  { name: "limit", type: "integer", description: "Number of history items, from 1 to 100. Defaults to 50." },
+];
+
+const exampleReading = {
+  id: "42", applicationId: "uhi-monitor", receivedAt: "2026-09-12T11:59:59.000Z",
+  serverReceivedAt: "2026-09-12T12:00:00.000Z", fCnt: "152", fPort: 10,
+  gatewayId: "campus-gateway-01", rssi: -82, snr: 7.5,
+  decodedPayload: { valid: { sht45: true }, sht45: { temperature_c: 31.4, relative_humidity_percent: 60.2 } },
+};
+const responseExample = JSON.stringify({
+  deviceId: "uhi-node-01",
+  asOf: "2026-09-12T12:01:00.000Z",
+  status: { state: "online", lastReceivedAt: "2026-09-12T12:00:00.000Z", onlineWindowSeconds: 300 },
+  latest: exampleReading,
+  history: { items: [exampleReading], hasMore: false, nextBeforeId: null },
+}, null, 2);
+
+export function ApiReference({ baseUrl }: { baseUrl: string }) {
+  const [request, setRequest] = useState(initialRequest);
+  const [result, setResult] = useState<DeviceReadingsResult | null>(null);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const [copyMessage, setCopyMessage] = useState("");
+  const pendingRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => () => pendingRequest.current?.abort(), []);
+
+  const deviceId = request.deviceId.trim();
+  let requestPath: string | null = null;
+  try { requestPath = buildDeviceReadingsPath(request); } catch { /* Invalid Unicode in the device ID. */ }
+  const validDeviceId = Boolean(deviceId && deviceId !== "." && deviceId !== ".." && requestPath);
+  const quotedBaseUrl = `'${baseUrl.replace(/'/g, "'\\''")}'`;
+  const curlCommand = `curl --fail-with-body --silent --show-error \\\n  --cookie "$LORANOC_COOKIES" \\\n  "$LORANOC_URL${requestPath ?? "/api/devices/{deviceId}/readings"}"`;
+  const loginCommand = `LORANOC_URL=${quotedBaseUrl}
+LORANOC_COOKIES="$(mktemp)"
+python3 -c 'import getpass, json, sys; print("Email: ", end="", file=sys.stderr, flush=True); print(json.dumps({"email": input(), "password": getpass.getpass()}))' | \\
+  curl --fail-with-body --silent --show-error \\
+    --cookie-jar "$LORANOC_COOKIES" \\
+    --header "Content-Type: application/json" \\
+    --header "Origin: $LORANOC_URL" \\
+    --data-binary @- "$LORANOC_URL/api/auth/sign-in/email" --output /dev/null`;
+
+  function update(field: keyof DeviceReadingsRequest, value: string) {
+    setRequest((current) => ({ ...current, [field]: value }));
+    setCopyMessage("");
+  }
+
+  async function copyRequest() {
+    try {
+      await navigator.clipboard.writeText(curlCommand);
+      setCopyMessage("Request copied");
+    } catch {
+      setCopyMessage("Select the request text to copy it.");
+    }
+  }
+
+  async function sendRequest(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!validDeviceId || !requestPath) return;
+    pendingRequest.current?.abort();
+    const controller = new AbortController();
+    pendingRequest.current = controller;
+    setSending(true);
+    setError("");
+    setResult(null);
+    try {
+      const response = await fetchDeviceReadings(requestPath, controller.signal);
+      if (!controller.signal.aborted) setResult(response);
+    } catch {
+      if (!controller.signal.aborted) setError("The request could not be sent. Check your connection and try again.");
+    } finally {
+      if (!controller.signal.aborted) setSending(false);
+      if (pendingRequest.current === controller) pendingRequest.current = null;
+    }
+  }
+
+  return (
+    <div className="api-docs">
+      <div className="api-docs-layout">
+        <div className="api-docs-main">
+          <section className="panel api-endpoint" aria-labelledby="device-readings-title">
+            <div className="api-endpoint-heading">
+              <div>
+                <div className="field-label">Device readings</div>
+                <h2 id="device-readings-title">Get status and readings</h2>
+                <p>Retrieve a device snapshot and a page of uplinks across all sessions.</p>
+              </div>
+              <a className="button api-spec-link" href="/api/openapi/device-readings" download>
+                <ArrowDownToLine size={14} aria-hidden="true" /> OpenAPI file
+              </a>
+            </div>
+            <div className="api-route" aria-label="GET /api/devices/{deviceId}/readings">
+              <span className="api-method">GET</span><code>/api/devices/&#123;deviceId&#125;/readings</code>
+            </div>
+
+            <form onSubmit={sendRequest} className="api-request-form">
+              <div className="api-section-heading">
+                <div><h3>Build a request</h3><p>Enter a device ID to test this endpoint with your current session.</p></div>
+                <span className="api-session-label"><span className="status-dot" /> Uses your session</span>
+              </div>
+
+              <div className="api-fields">
+                <div className="api-field api-field-device">
+                  <label htmlFor="api-device-id">Device ID <span>Required</span></label>
+                  <input id="api-device-id" className="control mono" value={request.deviceId} onChange={(event) => update("deviceId", event.target.value)} placeholder="e.g. uhi-node-01" required maxLength={255} autoComplete="off" aria-describedby="api-device-help" />
+                  <small id="api-device-help">Find an ID in <Link href="/devices">Devices</Link>.</small>
+                </div>
+                <div className="api-field">
+                  <label htmlFor="api-limit">History limit</label>
+                  <input id="api-limit" className="control mono" type="number" min="1" max="100" step="1" value={request.limit} onChange={(event) => update("limit", event.target.value)} />
+                  <small>1–100 items · default 50</small>
+                </div>
+                <div className="api-field">
+                  <label htmlFor="api-at">Snapshot at</label>
+                  <input id="api-at" className="control mono" value={request.at} onChange={(event) => update("at", event.target.value)} placeholder="2026-09-12T12:00:00Z" />
+                  <small>Optional · defaults to now</small>
+                </div>
+                <div className="api-field">
+                  <label htmlFor="api-since">History since</label>
+                  <input id="api-since" className="control mono" value={request.since} onChange={(event) => update("since", event.target.value)} placeholder="2026-09-01T00:00:00Z" />
+                  <small>Optional · inclusive</small>
+                </div>
+                <div className="api-field">
+                  <label htmlFor="api-until">History until</label>
+                  <input id="api-until" className="control mono" value={request.until} onChange={(event) => update("until", event.target.value)} placeholder="2026-09-12T12:00:00Z" />
+                  <small>Optional · inclusive</small>
+                </div>
+                <div className="api-field">
+                  <label htmlFor="api-before-id">Before ID</label>
+                  <input id="api-before-id" className="control mono" value={request.beforeId} onChange={(event) => update("beforeId", event.target.value)} placeholder="e.g. 42" inputMode="numeric" />
+                  <small>Optional · history cursor</small>
+                </div>
+              </div>
+              {deviceId && !validDeviceId ? <p className="api-field-error" role="alert">Enter a valid device ID; “.” and “..” cannot be used in a URL path.</p> : null}
+              <p className="api-timestamp-note">Timestamps must include a timezone, such as <code>2026-09-12T12:00:00Z</code>.</p>
+
+              <div className="api-request-preview">
+                <div className="api-preview-heading"><span className="field-label">Request URL</span><span className="api-method">GET</span></div>
+                <code>{requestPath ?? "/api/devices/{deviceId}/readings"}</code>
+              </div>
+              <div className="api-request-actions">
+                <span>Requests use your signed-in browser session.</span>
+                <button className="button primary" type="submit" disabled={!validDeviceId || sending}>
+                  {sending ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : <Send size={14} aria-hidden="true" />}
+                  {sending ? "Sending…" : "Send request"}
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <section className="panel api-response" aria-labelledby="response-title">
+            <div className="api-panel-heading">
+              <div><div className="field-label">Live response</div><h2 id="response-title">Response</h2></div>
+              {result ? <span className={`api-result-status${result.ok ? "" : " error"}`} role="status">HTTP {result.status}</span> : null}
+            </div>
+            {error ? <div className="api-response-error" role="alert">{error}</div> : null}
+            {result ? <>
+              <p className="api-response-path mono">{result.path}</p>
+              {result.status === 401 ? <p className="api-response-error">Your session has expired. <Link href="/login">Sign in again</Link>.</p> : null}
+              <pre className="json-view api-result-body" aria-label="Response body" tabIndex={0}><code>{result.body}</code></pre>
+            </> : !error ? <div className="api-response-empty"><strong>No request sent yet</strong><span>Enter a device ID and send a request to inspect its response here.</span></div> : null}
+          </section>
+
+          <section className="panel api-reference-section" aria-labelledby="parameters-title">
+            <div className="api-panel-heading"><div><div className="field-label">Reference</div><h2 id="parameters-title">Query parameters</h2></div><span className="section-meta">All optional</span></div>
+            <div className="table-scroll">
+              <table className="api-parameter-table">
+                <thead><tr><th>Parameter</th><th>Type</th><th>Description</th></tr></thead>
+                <tbody>{parameters.map((parameter) => <tr key={parameter.name}><td><code>{parameter.name}</code></td><td>{parameter.type}</td><td>{parameter.description}</td></tr>)}</tbody>
+              </table>
+            </div>
+            <p className="api-reference-note">History filters apply to <code>receivedAt</code>; the snapshot uses the application&apos;s <code>serverReceivedAt</code>. Date filters and the cursor do not change <code>status</code> or <code>latest</code>.</p>
+          </section>
+        </div>
+
+        <aside className="api-docs-aside" aria-label="API usage guide">
+          <section className="panel api-guide-section" aria-labelledby="access-title">
+            <div className="field-label">01 / Access</div>
+            <h2 id="access-title">Authenticate</h2>
+            <p>The request builder uses your current browser session. Other clients must sign in with an existing account and send its session cookie.</p>
+            <details className="api-details">
+              <summary>Sign in from a terminal</summary>
+              <p>Run this once, then use the curl request below. The prompts keep your password out of shell history.</p>
+              <pre className="json-view api-code"><code>{loginCommand}</code></pre>
+              <p>Remove the temporary cookie file when finished: <code>rm &quot;$LORANOC_COOKIES&quot;</code>.</p>
+            </details>
+          </section>
+
+          <section className="panel api-guide-section" aria-labelledby="curl-title">
+            <div className="field-label">02 / Request</div>
+            <div className="api-guide-heading"><h2 id="curl-title">Use curl</h2><button className="button api-copy" type="button" onClick={copyRequest} disabled={!validDeviceId} aria-label="Copy curl request">{copyMessage === "Request copied" ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />} Copy</button></div>
+            <p>Set the device ID and filters in the request builder to update this example.</p>
+            <pre className="json-view api-code"><code>{curlCommand}</code></pre>
+            <span className="api-copy-message" role="status">{copyMessage}</span>
+          </section>
+
+          <section className="panel api-guide-section" aria-labelledby="interpret-title">
+            <div className="field-label">03 / Interpret</div>
+            <h2 id="interpret-title">Read the result</h2>
+            <ul className="api-guide-list">
+              <li><code>status.state</code> is online when an uplink arrived less than five minutes before <code>asOf</code>; otherwise it is offline. It is unknown before the first uplink.</li>
+              <li><code>latest.decodedPayload</code> contains available sensor values and validity flags. It can be null.</li>
+              <li><code>history.items</code> contains readings in descending uplink ID order.</li>
+              <li>When <code>history.hasMore</code> is true, pass <code>nextBeforeId</code> as <code>beforeId</code>, use the first <code>asOf</code> as <code>at</code>, and keep the same date filters.</li>
+            </ul>
+            <p>Connectivity is inferred from received uplinks; it is not a stored status log. Concurrent commits or deletions can change later pages.</p>
+            <details className="api-details">
+              <summary>Example response</summary>
+              <pre className="json-view api-code"><code>{responseExample}</code></pre>
+            </details>
+          </section>
+
+          <section className="panel api-guide-section" aria-labelledby="errors-title">
+            <div className="field-label">04 / Troubleshooting</div>
+            <h2 id="errors-title">Response codes</h2>
+            <dl className="api-status-list">
+              <div><dt>400</dt><dd>Invalid device ID or query parameters.</dd></div>
+              <div><dt>401</dt><dd>Sign in again; the session is missing or expired.</dd></div>
+              <div><dt>404</dt><dd>No uplinks exist for that device ID.</dd></div>
+              <div><dt>500</dt><dd>Readings could not be loaded; try again later.</dd></div>
+            </dl>
+            <p>Errors use <code>application/problem+json</code>.</p>
+          </section>
+        </aside>
+      </div>
+    </div>
+  );
+}
