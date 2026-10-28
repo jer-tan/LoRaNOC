@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { getDeviceReadings } from "@/lib/data/device-readings";
-import { requireApiSession } from "@/lib/require-session";
+import { requireDeviceRead } from "@/lib/device-api-auth";
 import { deviceIdSchema } from "@/lib/ttn/validation";
 
 export const dynamic = "force-dynamic";
@@ -31,20 +31,20 @@ function problem(request: Request, status: number, type: string, title: string, 
 }
 
 export async function GET(request: Request, context: { params: Promise<{ deviceId: string }> }) {
-  if (!(await requireApiSession(request))) {
-    return problem(request, 401, "authentication-required", "Authentication Required", "Sign in before requesting device readings.");
-  }
-
-  const device = deviceIdSchema.safeParse((await context.params).deviceId);
-  const params = new URL(request.url).searchParams;
-  const query = querySchema.safeParse(Object.fromEntries(params));
-  const now = new Date();
-  if (!device.success || !query.success || new Set(params.keys()).size !== params.size || (query.data.at && query.data.at > now)) {
-    return problem(request, 400, "invalid-device-readings-query", "Invalid Device Readings Query",
-      "Use a valid device ID, unique supported parameters, timezone-aware timestamps with since no later than until and at no later than now, a positive 64-bit beforeId, and a limit of 1–100.");
-  }
-
   try {
+    if (!(await requireDeviceRead(request))) {
+      return problem(request, 401, "authentication-required", "Authentication Required", "Sign in or provide a valid device API key.");
+    }
+
+    const device = deviceIdSchema.safeParse((await context.params).deviceId);
+    const params = new URL(request.url).searchParams;
+    const query = querySchema.safeParse(Object.fromEntries(params));
+    const now = new Date();
+    if (!device.success || !query.success || new Set(params.keys()).size !== params.size || (query.data.at && query.data.at > now)) {
+      return problem(request, 400, "invalid-device-readings-query", "Invalid Device Readings Query",
+        "Use a valid device ID, unique supported parameters, timezone-aware timestamps with since no later than until and at no later than now, a positive 64-bit beforeId, and a limit of 1–100.");
+    }
+
     const { at, ...filters } = query.data;
     const result = await getDeviceReadings({ deviceId: device.data, asOf: at ?? now, ...filters });
     if (!result) {

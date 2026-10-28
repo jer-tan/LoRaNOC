@@ -9,8 +9,10 @@ describe("API reference", () => {
     expect(html).toContain("/api/devices/{deviceId}/readings");
     expect(html).toContain("Device ID");
     expect(html).toContain("Send request");
-    expect(html).toContain("Sign in from a terminal");
-    expect(html).toContain("/api/auth/sign-in/email");
+    expect(html).toContain("Your API keys");
+    expect(html).toContain("Set up your terminal");
+    expect(html).toContain("Authorization: Bearer $LORANOC_API_KEY");
+    expect(html).toContain("Select a device");
     expect(html).toContain("history.nextBeforeId");
     expect(html).toContain("application/problem+json");
     expect(html).toContain('href="/api/openapi/device-readings"');

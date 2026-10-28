@@ -1,6 +1,7 @@
 import "server-only";
 
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
+import { apiKey } from "@better-auth/api-key";
 import { betterAuth } from "better-auth";
 import { admin } from "better-auth/plugins";
 
@@ -8,6 +9,7 @@ import { db } from "@/db";
 import * as authSchema from "@/db/auth-schema";
 import { checkRoleChange, checkUserRemoval } from "@/lib/admin/users";
 import { betterAuthRoles } from "@/lib/auth-access";
+import { apiKeyOptions } from "@/lib/api-key-options";
 import { getServerEnv } from "@/lib/env";
 import { isAdminRole, platformRoles, type PlatformRole } from "@/lib/roles";
 
@@ -24,7 +26,7 @@ export const auth = betterAuth({
     minPasswordLength: 12,
     maxPasswordLength: 128,
   },
-  plugins: [admin({ roles: betterAuthRoles })],
+  plugins: [admin({ roles: betterAuthRoles }), apiKey(apiKeyOptions)],
   databaseHooks: {
     user: {
       update: {
@@ -72,6 +74,8 @@ export const auth = betterAuth({
   },
   advanced: {
     useSecureCookies: env.BETTER_AUTH_URL.startsWith("https://"),
+    disableOriginCheck: false,
+    disableCSRFCheck: false,
   },
 });
 

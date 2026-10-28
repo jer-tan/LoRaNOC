@@ -1,6 +1,6 @@
 # LoRaWAN Monitor
 
-A production-oriented, authenticated monitoring console for LoRaWAN uplinks delivered by The Things Network (TTN). The application receives custom-webhook requests, validates a machine secret, stores the complete request and normalized gateway receptions in Neon PostgreSQL, and exposes near-real-time telemetry only to Better Auth sessions.
+A production-oriented, authenticated monitoring console for LoRaWAN uplinks delivered by The Things Network (TTN). The application receives custom-webhook requests, validates a machine secret, stores the complete request and normalized gateway receptions in Neon PostgreSQL, and exposes telemetry through Better Auth sessions and scoped device API keys.
 
 ## Architecture
 
@@ -22,6 +22,7 @@ LoRaWAN sensor → LoRa RF → gateway → TTN
 Human and machine authentication are deliberately separate:
 
 - Humans use Better Auth email/password sessions at `/api/auth/*`.
+- Device API clients can use a user-owned Better Auth API key for device discovery and readings.
 - TTN uses only `X-TTN-Webhook-Secret` at `/api/ttn/webhook`.
 - A Better Auth browser cookie never authorizes the TTN webhook, and a TTN secret never authorizes telemetry reads.
 
@@ -101,9 +102,11 @@ Public signup is enforced on the server by Better Auth's `disableSignUp` option.
 3. Apply migrations with `pnpm db:migrate`.
 4. Use `pnpm db:studio` for local database inspection if needed.
 
+If migration `0003_device_readings_lookup` has not yet been applied, its index build can block writes to `ttn_uplinks` while it runs; schedule it accordingly on an active deployment.
+
 The checked-in schema includes:
 
-- Better Auth's officially generated `user`, `session`, `account`, `verification`, and `rate_limit` tables. The admin plugin adds the official role, ban-state, and impersonation fields.
+- Better Auth's officially generated `user`, `session`, `account`, `verification`, `apikey`, and `rate_limit` tables. The admin plugin adds the official role, ban-state, and impersonation fields.
 - `ttn_uplinks`, including normalized fields, the dedupe key, decoded JSON, and mandatory full `raw_payload` JSONB.
 - `ttn_gateway_receptions`, including every `rx_metadata[]` item and its untouched metadata JSON.
 
@@ -205,53 +208,53 @@ If any telemetry request returns `401`, polling stops and the browser returns to
 | Route | Access |
 |---|---|
 | `POST /api/ttn/webhook` | TTN webhook secret only |
-| `/api/auth/*` | Public Better Auth handlers |
+| `/api/auth/*` | Better Auth handlers; API key management requires a session |
 | `GET /api/uplinks` | Better Auth session required |
 | `GET /api/uplinks/[id]` | Better Auth session required; includes raw TTN JSON |
 | `GET /api/uplink-exports` | Better Auth session required; bounded JSON array download |
-| `GET /api/devices` | Better Auth session required |
+| `GET /api/devices` | Better Auth session or device API key required |
 | `GET /api/devices/[deviceId]` | Better Auth session required |
 | `GET /api/devices/[deviceId]/history` | Better Auth session required; sensor history by LoRaWAN session |
-| `GET /api/devices/[deviceId]/readings` | Better Auth session required; latest and historical status and decoded readings |
+| `GET /api/devices/[deviceId]/readings` | Better Auth session or device API key required; latest and historical status and decoded readings |
 | `GET /api/stats` | Better Auth session required |
 | `GET`, `POST`, `PATCH`, `DELETE /api/admin/users` | Better Auth administrator required |
 | `/`, `/devices`, `/devices/*` | Server-validated Better Auth session required |
 | `/accounts` | Server-validated Better Auth administrator required |
 | `/login` | Public; authenticated users redirect to `/` |
 
-Every telemetry API validates the database-backed session independently. Account administration is independently gated by `requireApiAdmin`, and Better Auth checks the admin permission again when its admin-plugin APIs run. The shared checks in `src/lib/require-session.ts` remain the extension point for future Engineer and Viewer permissions.
+Every telemetry API validates its credentials independently. Only the two device endpoints above accept API keys; all other telemetry and account-administration routes require their existing sessions. When an `Authorization` header is supplied to a device endpoint, it must contain a valid API key even if a session cookie is also present. Account administration is independently gated by `requireApiAdmin`, and Better Auth checks the admin permission again when its admin-plugin APIs run. The shared checks in `src/lib/require-session.ts` remain the extension point for future Engineer and Viewer permissions.
 
 ### Device readings API
 
-`GET /api/devices/{deviceId}/readings` returns a device's latest reading and inferred online status together with a page of historical readings. Use `GET /api/devices` to discover device IDs. The endpoint requires a Better Auth session belonging to an existing user or administrator; it does not accept the TTN webhook secret as a credential. Apply the latest database migration with `pnpm db:migrate` before deploying, to add an index for historical lookups.
+`GET /api/devices/{deviceId}/readings` returns a device's latest reading and inferred online status together with a page of historical readings. Use `GET /api/devices` to discover device IDs. Both endpoints accept a Better Auth session or a user-owned API key; neither accepts the TTN webhook secret. Apply the latest database migrations with `pnpm db:migrate` before deploying, to add the API key table and historical lookup index.
 
-Open **API docs** in the dashboard navigation to build and send a request using your current session, inspect the response, copy a curl example, or download the OpenAPI contract. On small screens, **API documentation** is available from the account menu.
+Open **API docs** in the dashboard navigation to create and revoke your own keys, select a device, send a request using your current session, inspect the response, copy a curl example, or download the OpenAPI contract. On small screens, **API documentation** is available from the account menu. The Better Auth API key plugin stores a hash, displays the full key only when it is created, and expires keys after 90 days. Save the key in a secure location when it is displayed. Keys stop working when revoked, expired, or their owner is deleted or actively banned; they cannot act as browser or administrator sessions.
 
-For a command-line client, sign in with an existing account and save the session cookie. The prompts below avoid placing the password in the shell history, and `mktemp` creates a private cookie file:
+For a command-line client, create a key in **API docs** and paste it at the prompt. The key is not echoed or placed in shell history:
 
 ```bash
 export LORANOC_URL="http://localhost:3000"
-LORANOC_COOKIES="$(mktemp)"
-python3 -c 'import getpass, json, sys; print("Email: ", end="", file=sys.stderr, flush=True); print(json.dumps({"email": input(), "password": getpass.getpass()}))' | \
-  curl --fail-with-body --silent --show-error \
-    --cookie-jar "$LORANOC_COOKIES" \
-    --header "Content-Type: application/json" \
-    --header "Origin: $LORANOC_URL" \
-    --data-binary @- "$LORANOC_URL/api/auth/sign-in/email" --output /dev/null
+printf 'API key: '
+read -rs LORANOC_API_KEY
+printf '\n'
+
+# Discover device IDs.
+curl --fail-with-body --silent --show-error \
+  --header "Authorization: Bearer $LORANOC_API_KEY" "$LORANOC_URL/api/devices"
 
 # Current status and latest reading; the response also includes one history item.
-curl --fail-with-body --silent --show-error --cookie "$LORANOC_COOKIES" \
+curl --fail-with-body --silent --show-error --header "Authorization: Bearer $LORANOC_API_KEY" \
   "$LORANOC_URL/api/devices/uhi-node-01/readings?limit=1"
 
 # A historical snapshot and a page of readings in a date range.
-curl --fail-with-body --silent --show-error --cookie "$LORANOC_COOKIES" --get \
+curl --fail-with-body --silent --show-error --header "Authorization: Bearer $LORANOC_API_KEY" --get \
   --data-urlencode 'at=2026-09-12T12:00:00Z' \
   --data-urlencode 'since=2026-09-01T00:00:00Z' \
   --data-urlencode 'until=2026-09-12T12:00:00Z' \
   --data-urlencode 'limit=50' \
   "$LORANOC_URL/api/devices/uhi-node-01/readings"
 
-rm "$LORANOC_COOKIES" # when finished
+unset LORANOC_API_KEY # when finished
 ```
 
 The parameters are:
@@ -265,7 +268,7 @@ The response's `asOf` anchors the snapshot. `status.state` is `online` when the 
 
 `history.items` includes uplinks across all LoRaWAN sessions, ordered by descending uplink ID; receive timestamps can be out of order. Each item's `decodedPayload` preserves the full available decoded JSON, including sensor validity and other status fields; it can be `null` when the payload cannot be decoded. For FPort 10 weather-station records with no stored decoded payload, the version 3–5 fallback decoder is applied. The application receive timestamp is available as `serverReceivedAt`, and `receivedAt` is TTN's timestamp with the same fallback used by the filters.
 
-When `history.hasMore` is true, request the next page with `beforeId=history.nextBeforeId`, retaining the same date filters and setting `at` to the first response's `asOf` to retain the same time cutoff. Concurrent commits or deletions can still change the stored results. `nextBeforeId` is `null` on the last page. The endpoint returns `400` for invalid parameters, `401` for missing or expired sessions, and `500` for database failures using `application/problem+json`; all responses are non-cacheable. See the complete [OpenAPI contract](docs/device-readings.openapi.yml) for schemas and examples. The existing `/api` contract is additive; future breaking changes will use a new versioned base path. Deployments should apply per-session or per-IP rate limits to protect public instances.
+When `history.hasMore` is true, request the next page with `beforeId=history.nextBeforeId`, retaining the same date filters and setting `at` to the first response's `asOf` to retain the same time cutoff. Concurrent commits or deletions can still change the stored results. `nextBeforeId` is `null` on the last page. The endpoint returns `400` for invalid parameters, `401` for missing or invalid credentials, and `500` for database failures using `application/problem+json`; all responses are non-cacheable. See the complete [OpenAPI contract](docs/device-readings.openapi.yml) for schemas and examples. The existing `/api` contract is additive; future breaking changes will use a new versioned base path. API-key requests do not have a built-in per-key rate limit; deployments should apply per-key or per-IP limits at the edge.
 
 ### Device sensor history
 
@@ -314,6 +317,7 @@ Each export is capped at 10,000 rows to bound database, server-memory, and downl
 - Database, Better Auth, and TTN secrets are imported only by server modules and never use `NEXT_PUBLIC_` names.
 - Telemetry pages validate sessions before querying data; telemetry APIs do not rely on middleware.
 - Better Auth registration is disabled by default, sessions are database backed, and auth rate limits are database backed for serverless consistency.
+- The Better Auth API key plugin hashes device keys, scopes them to device discovery and readings, and checks that the owner still exists and is not actively banned.
 - Better Auth's admin plugin owns role-aware account mutations. The account page and its API are hidden from regular users and enforced server-side with `403` responses.
 - Account mutations require a same-origin browser request, are validated with Zod, and expose only safe user fields in list responses.
 - Webhook comparison hashes both values before `timingSafeEqual`; secrets are never logged.

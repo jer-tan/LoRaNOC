@@ -14,6 +14,7 @@ vi.mock("@/lib/require-session", () => ({
   requireApiSession: vi.fn(async () => state.session),
   unauthorizedResponse: () => Response.json({ error: "Unauthorized" }, { status: 401 }),
 }));
+vi.mock("@/lib/device-api-auth", () => ({ requireDeviceRead: vi.fn(async () => Boolean(state.session)) }));
 vi.mock("@/lib/data/telemetry", () => data);
 
 import { GET as getDevices } from "@/app/api/devices/route";

@@ -424,7 +424,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .api-field .control { width: 100%; min-width: 0; font-size: 12px; }
 .api-field .control::placeholder { color: var(--signal-muted); opacity: .8; }
 .api-field small { color: var(--signal-muted); font-size: 11px; }
-.api-field a, .api-response-error a { color: var(--packet-green); text-decoration: underline; text-underline-offset: 2px; }
+.api-field a, .api-response-error a, .api-inline-link { color: var(--packet-green); text-decoration: underline; text-underline-offset: 2px; }
+.api-inline-link { padding: 0; border: 0; background: transparent; cursor: pointer; }
 .api-field-error { margin: 12px 0 0; color: var(--fault-red); font-size: 12px; }
 .api-timestamp-note { margin: 16px 0; color: var(--signal-muted); font-size: 11px; }
 .api-request-preview { min-width: 0; padding: 12px; border: 1px solid var(--trace-line); border-radius: 5px; background: var(--spectrum-inset); }
@@ -459,6 +460,25 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .api-copy-message { display: block; min-height: 16px; margin-top: 4px; color: var(--signal-muted); font-size: 10px; }
 .api-guide-list { display: grid; gap: 10px; margin: 12px 0; padding-left: 18px; color: var(--signal-secondary); font-size: 12px; line-height: 1.55; }
 .api-guide-list code, .api-guide-section p code, .api-reference-note code { color: var(--signal-ink); font-size: 11px; overflow-wrap: anywhere; }
+.api-key-form { display: grid; gap: 6px; margin-top: 16px; }
+.api-key-form label { color: var(--signal-ink); font-size: 12px; font-weight: 600; }
+.api-key-form > div { display: flex; gap: 8px; }
+.api-key-form input { flex: 1; width: 100%; min-width: 0; font-size: 12px; }
+.api-key-form .button { flex: none; }
+.api-key-created { display: grid; gap: 8px; margin-top: 16px; padding: 12px; border: 1px solid color-mix(in srgb, var(--packet-green) 28%, transparent); border-radius: 5px; background: var(--packet-green-dim); }
+.api-key-created strong { color: var(--packet-green); font-size: 12px; }
+.api-key-created p { margin: 0; }
+.api-key-created > code { padding: 8px; border: 1px solid var(--trace-line); border-radius: 4px; background: var(--spectrum-panel); color: var(--signal-ink); font-size: 11px; overflow-wrap: anywhere; user-select: all; }
+.api-key-created > div, .api-key-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.api-key-created > span { color: var(--signal-muted); font-size: 11px; }
+.api-key-error { margin-top: 12px; color: var(--fault-red); font-size: 12px; }
+.api-key-error button { padding: 0; border: 0; background: transparent; color: inherit; text-decoration: underline; cursor: pointer; }
+.api-key-empty { padding-top: 8px; color: var(--signal-muted) !important; }
+.api-key-list { display: grid; margin: 14px 0 0; padding: 0; list-style: none; }
+.api-key-list li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--row-line); }
+.api-key-description { display: grid; gap: 2px; min-width: 0; }
+.api-key-description strong { font-size: 12px; overflow-wrap: anywhere; }
+.api-key-description span, .api-key-description small { color: var(--signal-muted); font-size: 11px; }
 .api-status-list { margin: 12px 0 0; }
 .api-status-list div { display: grid; grid-template-columns: 40px 1fr; gap: 8px; padding: 8px 0; border-top: 1px solid var(--row-line); }
 .api-status-list dt { color: var(--signal-ink); font: 600 11px/1.5 "IBM Plex Mono", monospace; }
@@ -496,6 +516,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 680px) {
   .api-docs-aside, .api-fields { grid-template-columns: minmax(0, 1fr); }
   .api-endpoint-heading, .api-section-heading { flex-wrap: wrap; }
+  .api-key-form > div, .api-key-list li { flex-wrap: wrap; }
   .api-request-actions { align-items: stretch; flex-direction: column; }
   .api-request-actions .button { width: 100%; }
   .api-parameter-table { min-width: 540px; }

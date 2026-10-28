@@ -6,11 +6,57 @@ info:
     Retrieve a device's inferred connectivity status, latest decoded reading,
     and a paginated history across LoRaWAN sessions. This is an additive
     contract under the existing /api base path. A future breaking revision
-    will use a new versioned base path. Deployments should apply per-session
-    or per-IP rate limits to public instances.
+    will use a new versioned base path. Create a user-owned key in the API
+    docs dashboard and send it as `Authorization: Bearer <key>`. Keys expire
+    after 90 days and authorize only these two device endpoints. Deployments
+    should apply per-key or per-IP rate limits at the edge.
 servers:
   - url: /api
 paths:
+  /devices:
+    get:
+      operationId: listDevices
+      summary: Discover device IDs
+      description: |
+        Returns up to 1,000 devices, ordered by latest uplink ID. Use search
+        to find IDs by case-insensitive substring.
+      security:
+        - BearerApiKey: []
+        - SessionCookie: []
+        - SecureSessionCookie: []
+      parameters:
+        - name: search
+          in: query
+          description: Case-insensitive device ID substring.
+          schema: { type: string, maxLength: 255, default: "" }
+      responses:
+        "200":
+          description: Matching devices.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [devices]
+                properties:
+                  devices:
+                    type: array
+                    maxItems: 1000
+                    items: { $ref: "#/components/schemas/DeviceSummary" }
+        "400":
+          description: Invalid search parameter.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "401":
+          description: A valid device API key or Better Auth session is required.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "500":
+          description: The server could not load devices or validate credentials.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
   /devices/{deviceId}/readings:
     get:
       operationId: getDeviceReadings
@@ -24,6 +70,7 @@ paths:
         still change the stored results. Historical connectivity is inferred
         from uplink receive times and is not a stored status log.
       security:
+        - BearerApiKey: []
         - SessionCookie: []
         - SecureSessionCookie: []
       parameters:
@@ -126,7 +173,7 @@ paths:
                 detail: "Use a valid device ID, unique supported parameters, timezone-aware timestamps with since no later than until and at no later than now, a positive 64-bit beforeId, and a limit of 1–100."
                 instance: /api/devices/uhi-node-01/readings
         "401":
-          description: A valid Better Auth session is required.
+          description: A valid device API key or Better Auth session is required.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -134,7 +181,7 @@ paths:
                 type: /api/problems/authentication-required
                 title: Authentication Required
                 status: 401
-                detail: Sign in before requesting device readings.
+                detail: Sign in or provide a valid device API key.
                 instance: /api/devices/uhi-node-01/readings
         "404":
           description: No uplinks are stored for this device ID.
@@ -160,6 +207,10 @@ paths:
                 instance: /api/devices/uhi-node-01/readings
 components:
   securitySchemes:
+    BearerApiKey:
+      type: http
+      scheme: bearer
+      description: User-owned Better Auth API key with device-read permission.
     SessionCookie:
       type: apiKey
       in: cookie
@@ -171,6 +222,23 @@ components:
       name: __Secure-better-auth.session_token
       description: Better Auth session cookie for HTTPS deployments.
   schemas:
+    DeviceSummary:
+      type: object
+      additionalProperties: false
+      required: [deviceId, applicationId, lastSeen, totalUplinks, lastRssi, lastSnr, gatewayId]
+      properties:
+        deviceId: { type: string }
+        applicationId: { type: [string, "null"] }
+        lastSeen: { type: string, format: date-time }
+        totalUplinks: { type: integer, minimum: 0 }
+        lastRssi: { type: [number, "null"] }
+        lastSnr: { type: [number, "null"] }
+        gatewayId: { type: [string, "null"] }
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
     DeviceReadings:
       type: object
       additionalProperties: false

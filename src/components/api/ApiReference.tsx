@@ -4,6 +4,8 @@ import { ArrowDownToLine, Check, Copy, LoaderCircle, Send } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { ApiKeyManagement } from "@/components/api/ApiKeyManagement";
+import type { DeviceSummary } from "@/lib/api-types";
 import { buildDeviceReadingsPath, fetchDeviceReadings, type DeviceReadingsRequest, type DeviceReadingsResult } from "@/lib/device-readings-request";
 
 const initialRequest: DeviceReadingsRequest = {
@@ -39,6 +41,11 @@ const responseExample = JSON.stringify({
 
 export function ApiReference({ baseUrl }: { baseUrl: string }) {
   const [request, setRequest] = useState(initialRequest);
+  const [devices, setDevices] = useState<DeviceSummary[]>([]);
+  const [deviceSearch, setDeviceSearch] = useState("");
+  const [deviceRefresh, setDeviceRefresh] = useState(0);
+  const [devicesLoading, setDevicesLoading] = useState(true);
+  const [devicesError, setDevicesError] = useState("");
   const [result, setResult] = useState<DeviceReadingsResult | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -47,20 +54,36 @@ export function ApiReference({ baseUrl }: { baseUrl: string }) {
 
   useEffect(() => () => pendingRequest.current?.abort(), []);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ search: deviceSearch });
+        const response = await fetch(`/api/devices?${params}`, { cache: "no-store", signal: controller.signal });
+        if (response.status === 401) throw new Error("Your session has expired. Sign in again to load devices.");
+        if (!response.ok) throw new Error("Unable to load devices. Try searching again.");
+        const body = await response.json() as { devices: DeviceSummary[] };
+        if (!Array.isArray(body.devices)) throw new Error("Unable to load devices. Try searching again.");
+        if (!controller.signal.aborted) { setDevices(body.devices); setDevicesError(""); }
+      } catch (reason) {
+        if (!controller.signal.aborted) setDevicesError(reason instanceof Error ? reason.message : "Unable to load devices.");
+      } finally {
+        if (!controller.signal.aborted) setDevicesLoading(false);
+      }
+    }, deviceSearch ? 250 : 0);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [deviceSearch, deviceRefresh]);
+
   const deviceId = request.deviceId.trim();
   let requestPath: string | null = null;
   try { requestPath = buildDeviceReadingsPath(request); } catch { /* Invalid Unicode in the device ID. */ }
   const validDeviceId = Boolean(deviceId && deviceId !== "." && deviceId !== ".." && requestPath);
   const quotedBaseUrl = `'${baseUrl.replace(/'/g, "'\\''")}'`;
-  const curlCommand = `curl --fail-with-body --silent --show-error \\\n  --cookie "$LORANOC_COOKIES" \\\n  "$LORANOC_URL${requestPath ?? "/api/devices/{deviceId}/readings"}"`;
-  const loginCommand = `LORANOC_URL=${quotedBaseUrl}
-LORANOC_COOKIES="$(mktemp)"
-python3 -c 'import getpass, json, sys; print("Email: ", end="", file=sys.stderr, flush=True); print(json.dumps({"email": input(), "password": getpass.getpass()}))' | \\
-  curl --fail-with-body --silent --show-error \\
-    --cookie-jar "$LORANOC_COOKIES" \\
-    --header "Content-Type: application/json" \\
-    --header "Origin: $LORANOC_URL" \\
-    --data-binary @- "$LORANOC_URL/api/auth/sign-in/email" --output /dev/null`;
+  const curlCommand = `curl --fail-with-body --silent --show-error \\\n  --header "Authorization: Bearer $LORANOC_API_KEY" \\\n  "$LORANOC_URL${requestPath ?? "/api/devices/{deviceId}/readings"}"`;
+  const setupCommand = `LORANOC_URL=${quotedBaseUrl}
+printf 'API key: '
+read -rs LORANOC_API_KEY
+printf '\\n'`;
 
   function update(field: keyof DeviceReadingsRequest, value: string) {
     setRequest((current) => ({ ...current, [field]: value }));
@@ -117,15 +140,20 @@ python3 -c 'import getpass, json, sys; print("Email: ", end="", file=sys.stderr,
 
             <form onSubmit={sendRequest} className="api-request-form">
               <div className="api-section-heading">
-                <div><h3>Build a request</h3><p>Enter a device ID to test this endpoint with your current session.</p></div>
+                <div><h3>Build a request</h3><p>Select a device to test this endpoint with your current session.</p></div>
                 <span className="api-session-label"><span className="status-dot" /> Uses your session</span>
               </div>
 
               <div className="api-fields">
                 <div className="api-field api-field-device">
+                  <label htmlFor="api-device-search">Find a device <span>Optional</span></label>
+                  <input id="api-device-search" className="control mono" value={deviceSearch} onChange={(event) => { setDeviceSearch(event.target.value); setDevicesLoading(true); setDevicesError(""); update("deviceId", ""); }} placeholder="Search device IDs…" maxLength={255} autoComplete="off" />
                   <label htmlFor="api-device-id">Device ID <span>Required</span></label>
-                  <input id="api-device-id" className="control mono" value={request.deviceId} onChange={(event) => update("deviceId", event.target.value)} placeholder="e.g. uhi-node-01" required maxLength={255} autoComplete="off" aria-describedby="api-device-help" />
-                  <small id="api-device-help">Find an ID in <Link href="/devices">Devices</Link>.</small>
+                  <select id="api-device-id" className="control mono" value={request.deviceId} onChange={(event) => update("deviceId", event.target.value)} required disabled={devicesLoading || Boolean(devicesError) || devices.length === 0} aria-describedby="api-device-help">
+                    <option value="">{devicesLoading ? "Loading devices…" : devices.length ? "Select a device" : "No devices found"}</option>
+                    {devices.map((device) => <option key={device.deviceId} value={device.deviceId}>{device.deviceId}</option>)}
+                  </select>
+                  <small id="api-device-help">{devicesError ? <>{devicesError} <button className="api-inline-link" type="button" onClick={() => { setDevicesLoading(true); setDevicesError(""); setDeviceRefresh((value) => value + 1); }}>Retry</button></> : <>Search or choose a device from <Link href="/devices">Devices</Link>.</>}</small>
                 </div>
                 <div className="api-field">
                   <label htmlFor="api-limit">History limit</label>
@@ -153,7 +181,7 @@ python3 -c 'import getpass, json, sys; print("Email: ", end="", file=sys.stderr,
                   <small>Optional · history cursor</small>
                 </div>
               </div>
-              {deviceId && !validDeviceId ? <p className="api-field-error" role="alert">Enter a valid device ID; “.” and “..” cannot be used in a URL path.</p> : null}
+              {deviceId && !validDeviceId ? <p className="api-field-error" role="alert">Select a valid device ID; “.” and “..” cannot be used in a URL path.</p> : null}
               <p className="api-timestamp-note">Timestamps must include a timezone, such as <code>2026-09-12T12:00:00Z</code>.</p>
 
               <div className="api-request-preview">
@@ -180,7 +208,7 @@ python3 -c 'import getpass, json, sys; print("Email: ", end="", file=sys.stderr,
               <p className="api-response-path mono">{result.path}</p>
               {result.status === 401 ? <p className="api-response-error">Your session has expired. <Link href="/login">Sign in again</Link>.</p> : null}
               <pre className="json-view api-result-body" aria-label="Response body" tabIndex={0}><code>{result.body}</code></pre>
-            </> : !error ? <div className="api-response-empty"><strong>No request sent yet</strong><span>Enter a device ID and send a request to inspect its response here.</span></div> : null}
+            </> : !error ? <div className="api-response-empty"><strong>No request sent yet</strong><span>Select a device and send a request to inspect its response here.</span></div> : null}
           </section>
 
           <section className="panel api-reference-section" aria-labelledby="parameters-title">
@@ -196,22 +224,17 @@ python3 -c 'import getpass, json, sys; print("Email: ", end="", file=sys.stderr,
         </div>
 
         <aside className="api-docs-aside" aria-label="API usage guide">
-          <section className="panel api-guide-section" aria-labelledby="access-title">
-            <div className="field-label">01 / Access</div>
-            <h2 id="access-title">Authenticate</h2>
-            <p>The request builder uses your current browser session. Other clients must sign in with an existing account and send its session cookie.</p>
-            <details className="api-details">
-              <summary>Sign in from a terminal</summary>
-              <p>Run this once, then use the curl request below. The prompts keep your password out of shell history.</p>
-              <pre className="json-view api-code"><code>{loginCommand}</code></pre>
-              <p>Remove the temporary cookie file when finished: <code>rm &quot;$LORANOC_COOKIES&quot;</code>.</p>
-            </details>
-          </section>
+          <ApiKeyManagement />
 
           <section className="panel api-guide-section" aria-labelledby="curl-title">
             <div className="field-label">02 / Request</div>
             <div className="api-guide-heading"><h2 id="curl-title">Use curl</h2><button className="button api-copy" type="button" onClick={copyRequest} disabled={!validDeviceId} aria-label="Copy curl request">{copyMessage === "Request copied" ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />} Copy</button></div>
-            <p>Set the device ID and filters in the request builder to update this example.</p>
+            <p>Create a key above, then choose a device and filters in the request builder to update this example.</p>
+            <details className="api-details">
+              <summary>Set up your terminal</summary>
+              <p>Run this once and paste your API key when prompted. The key is not echoed or saved in shell history.</p>
+              <pre className="json-view api-code"><code>{setupCommand}</code></pre>
+            </details>
             <pre className="json-view api-code"><code>{curlCommand}</code></pre>
             <span className="api-copy-message" role="status">{copyMessage}</span>
           </section>

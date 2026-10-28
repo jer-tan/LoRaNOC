@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ requireApiSession: vi.fn(), getDeviceReadings: vi.fn() }));
-vi.mock("@/lib/require-session", () => ({ requireApiSession: mocks.requireApiSession }));
+const mocks = vi.hoisted(() => ({ requireDeviceRead: vi.fn(), getDeviceReadings: vi.fn() }));
+vi.mock("@/lib/device-api-auth", () => ({ requireDeviceRead: mocks.requireDeviceRead }));
 vi.mock("@/lib/data/device-readings", () => ({ getDeviceReadings: mocks.getDeviceReadings }));
 
 import { GET } from "@/app/api/devices/[deviceId]/readings/route";
@@ -17,12 +17,12 @@ describe("device readings API", () => {
     vi.resetAllMocks();
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-12T12:00:00.000Z"));
-    mocks.requireApiSession.mockResolvedValue({ user: { id: "user-1" } });
+    mocks.requireDeviceRead.mockResolvedValue(true);
   });
   afterEach(() => vi.useRealTimers());
 
   it("requires a session before looking up device data", async () => {
-    mocks.requireApiSession.mockResolvedValue(null);
+    mocks.requireDeviceRead.mockResolvedValue(false);
     const response = await request("?limit=invalid");
     expect(response.status).toBe(401);
     expect(response.headers.get("content-type")).toContain("application/problem+json");
@@ -73,5 +73,13 @@ describe("device readings API", () => {
     const failed = await request();
     expect(failed.status).toBe(500);
     expect(JSON.stringify(await failed.json())).not.toContain("private database error");
+  });
+
+  it("returns a structured server error when authentication lookup fails", async () => {
+    mocks.requireDeviceRead.mockRejectedValue(new Error("database details"));
+    const response = await request();
+    expect(response.status).toBe(500);
+    expect(response.headers.get("content-type")).toContain("application/problem+json");
+    expect(JSON.stringify(await response.json())).not.toContain("database details");
   });
 });
