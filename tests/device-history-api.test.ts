@@ -19,25 +19,25 @@ describe("device sensor history API", () => {
     mocks.requireApiSession.mockResolvedValue({ user: { id: "user-1" } });
   });
 
-  it("authenticates before loading any session history", async () => {
+  it("authenticates before loading any sensor history", async () => {
     mocks.requireApiSession.mockResolvedValue(null);
     expect((await request()).status).toBe(401);
     expect(mocks.getDeviceHistory).not.toHaveBeenCalled();
   });
 
-  it("passes validated session, date, and cursor filters and disables caching", async () => {
-    mocks.getDeviceHistory.mockResolvedValue({ sessions: [], points: [], metrics: [] });
-    const response = await request("?sessionId=unknown&since=2026-09-01T00:00:00Z&until=2026-09-12T00:00:00Z&beforeId=42");
+  it("passes validated date and cursor filters and disables caching", async () => {
+    mocks.getDeviceHistory.mockResolvedValue({ totalUplinks: 0, points: [], metrics: [] });
+    const response = await request("?since=2026-09-01T00:00:00Z&until=2026-09-12T00:00:00Z&beforeId=42");
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(mocks.getDeviceHistory).toHaveBeenCalledWith({
-      deviceId: "node-1", sessionId: "unknown", beforeId: 42n,
+      deviceId: "node-1", beforeId: 42n,
       since: new Date("2026-09-01T00:00:00Z"), until: new Date("2026-09-12T00:00:00Z"),
     });
   });
 
   it.each([
-    "?sessionId=not-a-session", "?since=invalid", "?beforeId=-1",
+    "?sessionId=unknown", "?since=invalid", "?beforeId=-1",
     "?beforeId=9223372036854775808", "?limit=100000",
     "?since=2026-09-12T00:00:00Z&until=2026-09-01T00:00:00Z",
   ])("rejects invalid filters: %s", async (query) => {

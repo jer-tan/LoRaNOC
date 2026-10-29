@@ -3,18 +3,19 @@
 import { memo, useId, useMemo, useState, type PointerEvent } from "react";
 
 import { formatDateTime } from "@/lib/formatters/time";
-import { createSensorPlot, type HistoryMetric, type HistoryPoint } from "@/lib/sensor-history";
+import { createSensorPlot, type HistoryMetric, type HistoryPoint, type SensorPlotWindow } from "@/lib/sensor-history";
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 const axisTime = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
-export const SensorHistoryChart = memo(function SensorHistoryChart({ metric, points }: {
+export const SensorHistoryChart = memo(function SensorHistoryChart({ metric, points, timeWindow }: {
   metric: HistoryMetric;
   points: HistoryPoint[];
+  timeWindow?: SensorPlotWindow;
 }) {
   const titleId = useId();
   const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
-  const plot = useMemo(() => createSensorPlot(points, metric.key), [points, metric.key]);
+  const plot = useMemo(() => createSensorPlot(points, metric.key, timeWindow), [points, metric.key, timeWindow]);
   const index = Math.min(inspectedIndex ?? points.length - 1, points.length - 1);
   const point = points[index];
   const value = point?.values[metric.key] ?? null;
@@ -45,13 +46,13 @@ export const SensorHistoryChart = memo(function SensorHistoryChart({ metric, poi
             </g>
           ))}
           <path className="sensor-chart-trace" d={plot.path} />
-          {plot.coordinates.map(({ x, y }, i) => y !== null && (plot.coordinates[i - 1]?.y == null && plot.coordinates[i + 1]?.y == null)
+          {plot.coordinates.map(({ x, y }, i) => y !== null && plot.isolated[i]
             ? <circle className="sensor-chart-dot" key={points[i].id} cx={x} cy={y} r={3} /> : null)}
           {coordinate ? <line className="sensor-chart-cursor" x1={coordinate.x} x2={coordinate.x} y1={22} y2={154} /> : null}
           {coordinate?.y != null ? <circle className="sensor-chart-dot" cx={coordinate.x} cy={coordinate.y} r={4} /> : null}
           {points.length > 0 ? <>
-            <text className="sensor-chart-axis" x={58} y={182}>{axisTime.format(new Date(points[0].receivedAt))}</text>
-            {points.length > 1 ? <text className="sensor-chart-axis" x={426} y={182} textAnchor="end">{axisTime.format(new Date(points[points.length - 1].receivedAt))}</text> : null}
+            <text className="sensor-chart-axis" x={58} y={182}>{axisTime.format(new Date(plot.startTime))}</text>
+            {plot.endTime > plot.startTime ? <text className="sensor-chart-axis" x={426} y={182} textAnchor="end">{axisTime.format(new Date(plot.endTime))}</text> : null}
           </> : null}
         </svg>
       )}

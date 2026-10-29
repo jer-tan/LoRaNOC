@@ -1,41 +1,80 @@
 "use client";
 
 import { RefreshCw } from "lucide-react";
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { SensorHistoryChart } from "@/components/devices/SensorHistoryChart";
 import { isExpiredSessionResponse } from "@/lib/client-session";
 import { formatDateTime } from "@/lib/formatters/time";
-import type { DeviceHistoryResponse } from "@/lib/sensor-history";
+import type { DeviceHistoryResponse, SensorPlotWindow } from "@/lib/sensor-history";
 
 const unitLabels: Record<string, string> = {
   "°C": "Temperature", "%": "Humidity", hPa: "Pressure", "W/m²": "Solar radiation",
   "m/s": "Wind · m/s", "km/h": "Wind · km/h", g: "Acceleration", "°/s": "Gyroscope",
 };
 
+type TimePreset = "24h" | "7d" | "30d" | "all";
+
+const PRESET_OPTIONS: readonly TimePreset[] = ["24h", "7d", "30d", "all"];
+const PRESET_DURATIONS_MS: Record<Exclude<TimePreset, "all">, number> = {
+  "24h": 24 * 60 * 60 * 1000,
+  "7d": 7 * 24 * 60 * 60 * 1000,
+  "30d": 30 * 24 * 60 * 60 * 1000,
+};
+const PRESET_LABELS: Record<TimePreset, string> = {
+  "24h": "24h",
+  "7d": "7d",
+  "30d": "30d",
+  all: "All",
+};
+const WINDOW_EYEBROWS: Record<TimePreset | "custom", string> = {
+  "24h": "Last 24 hours",
+  "7d": "Last 7 days",
+  "30d": "Last 30 days",
+  all: "All recorded telemetry",
+  custom: "Custom date range",
+};
+
 export function DeviceSensorHistory({ deviceId }: { deviceId: string }) {
   const id = useId();
-  const [sessionId, setSessionId] = useState("");
+  const formRef = useRef<HTMLFormElement>(null);
+  const [preset, setPreset] = useState<TimePreset | "custom">("all");
   const [range, setRange] = useState({ since: "", until: "" });
+  const [pinnedSince, setPinnedSince] = useState("");
   const [cursors, setCursors] = useState<string[]>([]);
   const [unit, setUnit] = useState("all");
   const [revision, setRevision] = useState(0);
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const [result, setResult] = useState<{ url: string; data?: DeviceHistoryResponse; error?: string } | null>(null);
-  const params = new URLSearchParams();
-  if (sessionId) params.set("sessionId", sessionId);
-  if (range.since) params.set("since", range.since);
-  if (range.until) params.set("until", range.until);
-  if (cursors.length) params.set("beforeId", cursors[cursors.length - 1]);
-  const url = `/api/devices/${encodeURIComponent(deviceId)}/history?${params}`;
-  const data = result?.url === url ? result.data : undefined;
-  const error = result?.url === url ? result.error : undefined;
+  const [result, setResult] = useState<{
+    key: string;
+    data?: DeviceHistoryResponse;
+    timeWindow: SensorPlotWindow;
+    error?: string;
+  } | null>(null);
+
+  const beforeId = cursors[cursors.length - 1] ?? "";
+  const queryKey = `${deviceId}|${preset}|${range.since}|${range.until}|${pinnedSince}|${beforeId}`;
+  const active = result?.key === queryKey ? result : undefined;
+  const data = active?.data;
+  const error = active?.error;
   const loading = !data && !error;
 
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function load() {
+      const nowIso = new Date().toISOString();
+      const rollingDuration = preset !== "all" && preset !== "custom" ? PRESET_DURATIONS_MS[preset] : null;
+      const effectiveSince = rollingDuration !== null
+        ? (pinnedSince || new Date(Date.parse(nowIso) - rollingDuration).toISOString())
+        : range.since;
+      const effectiveUntil = preset === "custom" ? range.until : "";
+      const params = new URLSearchParams();
+      if (effectiveSince) params.set("since", effectiveSince);
+      if (effectiveUntil) params.set("until", effectiveUntil);
+      if (beforeId) params.set("beforeId", beforeId);
+      const query = params.toString();
+      const url = `/api/devices/${encodeURIComponent(deviceId)}/history${query ? `?${query}` : ""}`;
       try {
         const response = await fetch(url, { cache: "no-store", signal: controller.signal });
         if (isExpiredSessionResponse(response)) {
@@ -45,10 +84,19 @@ export function DeviceSensorHistory({ deviceId }: { deviceId: string }) {
         }
         if (!response.ok) throw new Error("Unable to load sensor history");
         const next = await response.json() as DeviceHistoryResponse;
-        if (!controller.signal.aborted) setResult({ url, data: next });
+        const plotWindow: SensorPlotWindow = {
+          since: effectiveSince || undefined,
+          until: effectiveUntil || (rollingDuration !== null ? (next.asOf || nowIso) : undefined),
+        };
+        if (!controller.signal.aborted) setResult({ key: queryKey, data: next, timeWindow: plotWindow });
       } catch {
         if (!controller.signal.aborted) setResult((previous) => ({
-          url, data: previous?.url === url ? previous.data : undefined,
+          key: queryKey,
+          data: previous?.key === queryKey ? previous.data : undefined,
+          timeWindow: previous?.key === queryKey ? previous.timeWindow : {
+            since: effectiveSince || undefined,
+            until: effectiveUntil || (rollingDuration !== null ? nowIso : undefined),
+          },
           error: "Unable to refresh sensor history. Please retry.",
         }));
       } finally {
@@ -57,7 +105,27 @@ export function DeviceSensorHistory({ deviceId }: { deviceId: string }) {
     }
     void load();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [url, revision, autoRefresh]);
+  }, [deviceId, preset, range.since, range.until, pinnedSince, beforeId, queryKey, revision, autoRefresh]);
+
+  function clearDateInputs() {
+    const form = formRef.current;
+    if (!form) return;
+    const start = form.elements.namedItem("since") as HTMLInputElement | null;
+    const end = form.elements.namedItem("until") as HTMLInputElement | null;
+    if (start) start.value = "";
+    if (end) {
+      end.value = "";
+      end.setCustomValidity("");
+    }
+  }
+
+  function selectPreset(nextPreset: TimePreset) {
+    clearDateInputs();
+    setPreset(nextPreset);
+    setRange({ since: "", until: "" });
+    setPinnedSince("");
+    setCursors([]);
+  }
 
   function applyRange(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -66,34 +134,59 @@ export function DeviceSensorHistory({ deviceId }: { deviceId: string }) {
     const end = form.elements.namedItem("until") as HTMLInputElement;
     end.setCustomValidity(start.value && end.value && start.value > end.value ? "End must be after start" : "");
     if (!form.reportValidity()) return;
-    setRange({
-      since: start.value ? new Date(start.value).toISOString() : "",
-      until: end.value ? new Date(end.value).toISOString() : "",
-    });
+    const since = start.value ? new Date(start.value).toISOString() : "";
+    const until = end.value ? new Date(end.value).toISOString() : "";
+    setPreset(since || until ? "custom" : "all");
+    setRange({ since, until });
+    setPinnedSince("");
     setCursors([]);
   }
 
-  const session = data?.sessions.find((item) => item.id === data.selectedSessionId);
+  const chartWindow = useMemo<SensorPlotWindow | undefined>(() => {
+    if (!active || !data) return undefined;
+    const since = !data.hasMore ? active.timeWindow.since : undefined;
+    const until = cursors.length === 0 ? active.timeWindow.until : undefined;
+    return since || until ? { since, until } : undefined;
+  }, [active, data, cursors.length]);
+
   const units = [...new Set(data?.metrics.map((metric) => metric.unit ?? "other") ?? [])];
   const metrics = data?.metrics.filter((metric) => unit === "all" || (metric.unit ?? "other") === unit) ?? [];
+  const summaryDates = active?.timeWindow.since && active.timeWindow.until
+    ? `${formatDateTime(active.timeWindow.since)} — ${formatDateTime(active.timeWindow.until)}`
+    : active?.timeWindow.since
+      ? `Since ${formatDateTime(active.timeWindow.since)}`
+      : active?.timeWindow.until
+        ? `Until ${formatDateTime(active.timeWindow.until)}`
+        : data?.firstSeen && data.lastSeen
+          ? `${formatDateTime(data.firstSeen)} — ${formatDateTime(data.lastSeen)}`
+          : "No recorded uplinks";
 
   return (
     <section className="sensor-history" aria-labelledby={`${id}-heading`}>
-      <div className="section-heading"><h2 className="section-title" id={`${id}-heading`}>Sensor History</h2><div className="section-meta">Measurements by LoRaWAN session</div></div>
+      <div className="section-heading"><h2 className="section-title" id={`${id}-heading`}>Sensor History</h2><div className="section-meta">Combined telemetry across all sessions</div></div>
       <div className="panel">
         <div className="toolbar sensor-history-toolbar">
-          <div className="field-group sensor-session-field">
-            <label className="field-label" htmlFor={`${id}-session`}>Session</label>
-            <select className="control" id={`${id}-session`} value={sessionId} onChange={(event) => { setSessionId(event.target.value); setCursors([]); }}>
-              <option value="">Latest session</option>
-              {(result?.data?.sessions ?? []).map((item) => <option key={item.id} value={item.id}>{item.identified ? `Session ${item.id.slice(0, 8)}` : "Session unknown"} · {formatDateTime(item.firstSeen)} · {item.uplinkCount.toLocaleString()} uplinks</option>)}
-            </select>
+          <div className="field-group sensor-range-presets" role="group" aria-label="Time window presets">
+            <span className="field-label">Window</span>
+            <div className="sensor-preset-group">
+              {PRESET_OPTIONS.map((option) => (
+                <button
+                  key={option}
+                  className={`button sensor-preset-button${preset === option ? " primary" : ""}`}
+                  type="button"
+                  aria-pressed={preset === option}
+                  onClick={() => selectPreset(option)}
+                >
+                  {PRESET_LABELS[option]}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="toolbar-spacer" />
           <label className="sensor-history-live"><input type="checkbox" checked={autoRefresh} onChange={(event) => setAutoRefresh(event.target.checked)} />Auto-refresh · 30s</label>
           <button className="button" type="button" onClick={() => setRevision((value) => value + 1)}><RefreshCw size={14} />Refresh</button>
         </div>
-        <form className="sensor-history-filters" onSubmit={applyRange} onReset={(event) => { (event.currentTarget.elements.namedItem("until") as HTMLInputElement).setCustomValidity(""); setRange({ since: "", until: "" }); setCursors([]); }}>
+        <form ref={formRef} className="sensor-history-filters" onSubmit={applyRange} onReset={(event) => { (event.currentTarget.elements.namedItem("until") as HTMLInputElement).setCustomValidity(""); setPreset("all"); setRange({ since: "", until: "" }); setPinnedSince(""); setCursors([]); }}>
           <div className="field-group"><label className="field-label" htmlFor={`${id}-from`}>From</label><input className="control mono" id={`${id}-from`} name="since" type="datetime-local" onChange={(event) => { const end = event.currentTarget.form?.elements.namedItem("until") as HTMLInputElement | null; end?.setCustomValidity(""); }} /></div>
           <div className="field-group"><label className="field-label" htmlFor={`${id}-to`}>To</label><input className="control mono" id={`${id}-to`} name="until" type="datetime-local" onChange={(event) => event.currentTarget.setCustomValidity("")} /></div>
           <button className="button" type="submit">Apply dates</button>
@@ -101,22 +194,20 @@ export function DeviceSensorHistory({ deviceId }: { deviceId: string }) {
           <span className="section-meta">Local time</span>
         </form>
         {error ? <div className="sensor-history-message form-error" role="alert">{error}</div> : null}
-        {loading ? <div className="sensor-history-message" role="status">Loading sessions and sensor readings…</div> : null}
+        {loading ? <div className="sensor-history-message" role="status">Loading sensor history…</div> : null}
         {data ? <>
-          <div className="sensor-session-summary">
-            <div><span className="eyebrow">{session?.identified ? `Session ${session.id.slice(0, 8)}` : "Session unknown"}</span><div className="sensor-session-dates mono">{session ? `${formatDateTime(session.firstSeen)} — ${formatDateTime(session.lastSeen)}` : "No recorded sessions"}</div></div>
-            <div className="sensor-session-count mono">{data.points.length.toLocaleString()}<span>uplinks in view{session ? ` / ${session.uplinkCount.toLocaleString()} in session` : ""}</span></div>
+          <div className="sensor-history-summary">
+            <div><span className="eyebrow">{WINDOW_EYEBROWS[preset]}</span><div className="sensor-history-dates mono">{summaryDates}</div></div>
+            <div className="sensor-history-count mono">{data.points.length.toLocaleString()}<span>uplinks in view{data.totalUplinks > 0 ? ` / ${data.totalUplinks.toLocaleString()} stored` : ""}</span></div>
           </div>
-          {session && !session.identified ? <p className="sensor-history-note">These uplinks have no session identifier. They may span multiple LoRaWAN sessions.</p> : null}
-          {data.hasMoreSessions ? <p className="sensor-history-note">Showing the 100 most recently observed sessions.</p> : null}
           <div className="sensor-history-viewbar">
             <div className="field-group"><label className="field-label" htmlFor={`${id}-measurement`}>Measurements</label><select className="control" id={`${id}-measurement`} value={unit} onChange={(event) => setUnit(event.target.value)}><option value="all">All sensors</option>{units.map((value) => <option key={value} value={value}>{unitLabels[value] ?? value}</option>)}{unit !== "all" && !units.includes(unit) ? <option value={unit}>{unitLabels[unit] ?? unit} · no readings</option> : null}</select></div>
-            <span className="section-meta">Hover, touch, or use a reading slider to inspect. Gaps indicate unavailable readings.</span>
+            <span className="section-meta">Hover, touch, or use a reading slider to inspect. Blank gaps indicate offline periods or unavailable readings.</span>
           </div>
-          {data.points.length === 0 ? <div className="sensor-history-message">{data.sessions.length ? "No uplinks in this session for the selected dates." : "Sensor history will appear after the first uplink."}</div> : metrics.length === 0 ? <div className="sensor-history-message">No numeric sensor readings in this view. Try another measurement, session, or date range.</div> : <div className="sensor-history-grid">{metrics.map((metric) => <SensorHistoryChart key={`${data.selectedSessionId}-${metric.key}-${cursors.at(-1) ?? "latest"}`} metric={metric} points={data.points} />)}</div>}
+          {data.points.length === 0 ? <div className="sensor-history-message">{data.totalUplinks > 0 ? "No uplinks in the selected time range." : "Sensor history will appear after the first uplink."}</div> : metrics.length === 0 ? <div className="sensor-history-message">No numeric sensor readings in this view. Try another measurement or time range.</div> : <div className="sensor-history-grid">{metrics.map((metric) => <SensorHistoryChart key={`${preset}-${range.since}-${range.until}-${metric.key}-${beforeId || "latest"}`} metric={metric} points={data.points} timeWindow={chartWindow} />)}</div>}
           <div className="sensor-history-pagination">
             <span className="section-meta">{data.points.length ? `${formatDateTime(data.points[0].receivedAt)} — ${formatDateTime(data.points[data.points.length - 1].receivedAt)}` : "No measurements to plot"}{data.hasMore ? " · More uplinks available" : ""}</span>
-            <div className="field-group"><button className="button" type="button" disabled={cursors.length === 0} onClick={() => setCursors((value) => value.slice(0, -1))}>Newer uplinks</button><button className="button" type="button" disabled={!data.hasMore || !data.nextBeforeId} onClick={() => { if (data.nextBeforeId && data.selectedSessionId) { setSessionId(data.selectedSessionId); setCursors((value) => [...value, data.nextBeforeId!]); } }}>Earlier uplinks</button></div>
+            <div className="field-group"><button className="button" type="button" disabled={cursors.length === 0} onClick={() => setCursors((value) => { const next = value.slice(0, -1); if (next.length === 0) setPinnedSince(""); return next; })}>Newer uplinks</button><button className="button" type="button" disabled={!data.hasMore || !data.nextBeforeId} onClick={() => { if (data.nextBeforeId) { if (!pinnedSince && active?.timeWindow.since && preset !== "custom" && preset !== "all") setPinnedSince(active.timeWindow.since); setCursors((value) => [...value, data.nextBeforeId!]); } }}>Earlier uplinks</button></div>
           </div>
         </> : null}
       </div>

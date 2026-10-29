@@ -183,17 +183,17 @@ select.control:disabled, .role-select:disabled { cursor: not-allowed; }
 .sensor-history { margin-bottom: 24px; }
 .sensor-history .section-title { margin: 0; }
 .sensor-history-toolbar, .sensor-history-filters, .sensor-history-viewbar, .sensor-history-pagination { flex-wrap: wrap; }
-.sensor-session-field { flex: 1 1 360px; min-width: 0; }
-.sensor-session-field select { min-width: 0; width: 100%; max-width: 640px; text-overflow: ellipsis; }
+.sensor-range-presets { flex-wrap: wrap; }
+.sensor-preset-group { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.sensor-preset-button { min-height: 32px; padding: 0 10px; }
 .sensor-history-live { display: flex; align-items: center; gap: 8px; color: var(--signal-secondary); font-size: 12px; }
 .sensor-history input[type="checkbox"], .sensor-chart-slider { accent-color: var(--packet-green); }
 .sensor-history-filters { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--trace-line); }
 .sensor-history-filters input { font-size: 12px; min-width: 0; }
-.sensor-session-summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 16px 12px; }
-.sensor-session-dates { margin-top: 6px; color: var(--signal-secondary); font-size: 12px; }
-.sensor-session-count { color: var(--signal-ink); font-size: 22px; text-align: right; white-space: nowrap; }
-.sensor-session-count span { display: block; font-family: "IBM Plex Sans Variable", sans-serif; color: var(--signal-muted); font-size: 11px; }
-.sensor-history-note { margin: 0; padding: 0 16px 12px; color: var(--airtime-amber); font-size: 12px; }
+.sensor-history-summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 16px 12px; }
+.sensor-history-dates { margin-top: 6px; color: var(--signal-secondary); font-size: 12px; }
+.sensor-history-count { color: var(--signal-ink); font-size: 22px; text-align: right; white-space: nowrap; }
+.sensor-history-count span { display: block; font-family: "IBM Plex Sans Variable", sans-serif; color: var(--signal-muted); font-size: 11px; }
 .sensor-history-viewbar, .sensor-history-pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; }
 .sensor-history-viewbar { border-bottom: 1px solid var(--trace-line); }
 .sensor-history-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--trace-line); }
@@ -217,8 +217,8 @@ select.control:disabled, .role-select:disabled { cursor: not-allowed; }
 .sensor-history-pagination { border-top: 1px solid var(--trace-line); }
 @media (max-width: 700px) {
   .sensor-history-grid { grid-template-columns: minmax(0, 1fr); }
-  .sensor-session-summary { align-items: flex-start; flex-direction: column; }
-  .sensor-session-count { text-align: left; }
+  .sensor-history-summary { align-items: flex-start; flex-direction: column; }
+  .sensor-history-count { text-align: left; }
   .sensor-history-filters .field-group { width: 100%; }
   .sensor-history-filters .field-label { width: 40px; }
   .sensor-history-filters input { flex: 1; }

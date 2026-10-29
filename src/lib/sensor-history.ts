@@ -1,12 +1,5 @@
+import { DEVICE_ONLINE_WINDOW_MS } from "@/lib/device-status";
 import { getSensorReadings, SENSOR_FIELDS } from "@/lib/formatters/sensors";
-
-export interface DeviceSession {
-  id: string;
-  identified: boolean;
-  firstSeen: string;
-  lastSeen: string;
-  uplinkCount: number;
-}
 
 export interface HistoryMetric {
   key: string;
@@ -21,10 +14,16 @@ export interface HistoryPoint {
   values: Record<string, number | null>;
 }
 
+export interface SensorPlotWindow {
+  since?: string;
+  until?: string;
+}
+
 export interface DeviceHistoryResponse {
-  sessions: DeviceSession[];
-  hasMoreSessions: boolean;
-  selectedSessionId: string | null;
+  asOf: string;
+  firstSeen: string | null;
+  lastSeen: string | null;
+  totalUplinks: number;
   metrics: HistoryMetric[];
   points: HistoryPoint[];
   hasMore: boolean;
@@ -32,7 +31,8 @@ export interface DeviceHistoryResponse {
 }
 
 export const HISTORY_PAGE_SIZE = 2000;
-export const SESSION_LIST_SIZE = 100;
+export const MIN_SENSOR_GAP_MS = DEVICE_ONLINE_WINDOW_MS;
+export const ADAPTIVE_GAP_MULTIPLIER = 3;
 const MAX_HISTORY_METRICS = 64;
 
 export function buildSensorHistory(rows: {
@@ -72,9 +72,22 @@ export function buildSensorHistory(rows: {
   return { metrics: [...metrics.values()], points };
 }
 
+export function computeSensorGapThresholdMs(points: Pick<HistoryPoint, "receivedAt">[]): number {
+  const deltas: number[] = [];
+  for (let i = 1; i < points.length; i++) {
+    const delta = Date.parse(points[i].receivedAt) - Date.parse(points[i - 1].receivedAt);
+    if (Number.isFinite(delta) && delta > 0) deltas.push(delta);
+  }
+  if (deltas.length < 2) return MIN_SENSOR_GAP_MS;
+  deltas.sort((a, b) => a - b);
+  const median = deltas[Math.floor((deltas.length - 1) / 2)];
+  return Math.max(MIN_SENSOR_GAP_MS, median * ADAPTIVE_GAP_MULTIPLIER);
+}
+
 // Time-based coordinates preserve irregular transmission intervals. Missing
-// readings split the trace instead of implying a measurement between them.
-export function createSensorPlot(points: HistoryPoint[], key: string) {
+// readings or silence longer than the adaptive inactivity threshold split the
+// trace into unconnected segments instead of implying a reading across outages.
+export function createSensorPlot(points: HistoryPoint[], key: string, timeWindow?: SensorPlotWindow) {
   const samples = points.map((point) => point.values[key] ?? null);
   const valid = samples.filter((value): value is number => value !== null && Number.isFinite(value));
   const minimum = valid.length ? Math.min(...valid) : 0;
@@ -82,18 +95,49 @@ export function createSensorPlot(points: HistoryPoint[], key: string) {
   const padding = (maximum - minimum) * 0.1 || Math.max(Math.abs(maximum) * 0.05, 0.5);
   const low = minimum - padding;
   const high = maximum + padding;
-  const firstTime = points.length ? Date.parse(points[0].receivedAt) : 0;
-  const lastTime = points.length ? Date.parse(points[points.length - 1].receivedAt) : 0;
-  const coordinates = points.map((point, index) => ({
-    x: lastTime === firstTime ? 242 : 58 + (Date.parse(point.receivedAt) - firstTime) / (lastTime - firstTime) * 368,
+  const times = points.map((point) => Date.parse(point.receivedAt));
+  const firstTime = times.length ? times[0] : 0;
+  const lastTime = times.length ? times[times.length - 1] : 0;
+  const windowSince = timeWindow?.since ? Date.parse(timeWindow.since) : NaN;
+  const windowUntil = timeWindow?.until ? Date.parse(timeWindow.until) : NaN;
+  const startTime = Number.isFinite(windowSince)
+    ? (times.length ? Math.min(windowSince, firstTime) : windowSince)
+    : firstTime;
+  const endTime = Number.isFinite(windowUntil)
+    ? (times.length ? Math.max(windowUntil, lastTime) : windowUntil)
+    : lastTime;
+  const gapThresholdMs = computeSensorGapThresholdMs(points);
+  const coordinates = points.map((_, index) => ({
+    x: endTime <= startTime ? 242 : 58 + (times[index] - startTime) / (endTime - startTime) * 368,
     y: samples[index] === null ? null : 154 - (samples[index]! - low) / (high - low) * 132,
   }));
-  let previousValid = false;
-  const path = coordinates.map(({ x, y }) => {
-    if (y === null) { previousValid = false; return ""; }
-    const command = previousValid ? "L" : "M";
-    previousValid = true;
-    return `${command}${x.toFixed(2)},${y.toFixed(2)}`;
-  }).join(" ");
-  return { coordinates, path, low, high, minimum, maximum, validCount: valid.length };
+  const connectedToPrevious = (index: number) =>
+    index > 0
+    && index < coordinates.length
+    && coordinates[index].y !== null
+    && coordinates[index - 1].y !== null
+    && times[index] - times[index - 1] <= gapThresholdMs;
+  const segments: string[] = [];
+  for (let index = 0; index < coordinates.length; index++) {
+    const { x, y } = coordinates[index];
+    if (y === null) continue;
+    const command = connectedToPrevious(index) ? "L" : "M";
+    segments.push(`${command}${x.toFixed(2)},${y.toFixed(2)}`);
+  }
+  const isolated = coordinates.map(({ y }, index) =>
+    y !== null && !connectedToPrevious(index) && !connectedToPrevious(index + 1),
+  );
+  return {
+    coordinates,
+    isolated,
+    path: segments.join(" "),
+    low,
+    high,
+    minimum,
+    maximum,
+    validCount: valid.length,
+    gapThresholdMs,
+    startTime,
+    endTime,
+  };
 }

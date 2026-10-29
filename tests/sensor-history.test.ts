@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { buildSensorHistory, createSensorPlot } from "@/lib/sensor-history";
+import {
+  buildSensorHistory,
+  computeSensorGapThresholdMs,
+  createSensorPlot,
+  MIN_SENSOR_GAP_MS,
+} from "@/lib/sensor-history";
 import { sampleWeatherStationDecodedPayload } from "./fixtures/ttn";
 
 const row = (id: string, decodedPayload: unknown, receivedAt = `2026-09-12T08:0${id}:00.000Z`) => ({ id, decodedPayload, receivedAt, fCnt: id });
@@ -63,7 +68,64 @@ describe("sensor time plots", () => {
     expect(plot.path.match(/M/g)).toHaveLength(2);
     expect(plot.path.match(/L/g)).toHaveLength(1);
     expect(plot.coordinates[2].y).toBeNull();
+    expect(plot.isolated).toEqual([false, false, false, true]);
     expect(plot).toMatchObject({ minimum: -3, maximum: 5, validCount: 3 });
+  });
+
+  it("leaves blank unconnected space when silence exceeds the adaptive gap threshold", () => {
+    const { points } = buildSensorHistory([
+      row("1", { temperature: 20 }, "2026-09-12T08:00:00Z"),
+      row("2", { temperature: 21 }, "2026-09-12T08:01:00Z"),
+      row("3", { temperature: 22 }, "2026-09-12T08:02:00Z"),
+      row("4", { temperature: 26 }, "2026-09-12T09:00:00Z"),
+      row("5", { temperature: 24 }, "2026-09-12T10:00:00Z"),
+      row("6", { temperature: 25 }, "2026-09-12T10:01:00Z"),
+    ]);
+    const plot = createSensorPlot(points, "temperature");
+    expect(plot.gapThresholdMs).toBe(MIN_SENSOR_GAP_MS);
+    expect(plot.path.match(/M/g)).toHaveLength(3);
+    expect(plot.path.match(/L/g)).toHaveLength(3);
+    expect(plot.isolated).toEqual([false, false, false, true, false, false]);
+  });
+
+  it("scales the adaptive gap threshold to 3x the median uplink interval without inflating on solitary outages", () => {
+    const tenMinuteStream = buildSensorHistory([
+      row("1", { temperature: 20 }, "2026-09-12T08:00:00Z"),
+      row("2", { temperature: 21 }, "2026-09-12T08:10:00Z"),
+      row("3", { temperature: 22 }, "2026-09-12T08:20:00Z"),
+      row("4", { temperature: 23 }, "2026-09-12T08:40:00Z"), // 1 missed packet (20m <= 30m) stays connected
+      row("5", { temperature: 24 }, "2026-09-12T09:40:00Z"), // 60m outage (> 30m) breaks
+      row("6", { temperature: 25 }, "2026-09-12T09:50:00Z"),
+    ]).points;
+    const plot = createSensorPlot(tenMinuteStream, "temperature");
+    expect(plot.gapThresholdMs).toBe(30 * 60 * 1000);
+    expect(plot.path.match(/M/g)).toHaveLength(2);
+    expect(plot.path.match(/L/g)).toHaveLength(4);
+
+    const twoDistantPoints = buildSensorHistory([
+      row("1", { temperature: 20 }, "2026-09-01T00:00:00Z"),
+      row("2", { temperature: 21 }, "2026-09-10T00:00:00Z"),
+    ]).points;
+    const distantPlot = createSensorPlot(twoDistantPoints, "temperature");
+    expect(computeSensorGapThresholdMs(twoDistantPoints)).toBe(MIN_SENSOR_GAP_MS);
+    expect(distantPlot.path.match(/L/g)).toBeNull();
+    expect(distantPlot.isolated).toEqual([true, true]);
+  });
+
+  it("anchors x-axis coordinates to an explicit time window so leading and trailing silence appears blank", () => {
+    const { points } = buildSensorHistory([
+      row("1", { temperature: 22 }, "2026-09-12T06:00:00Z"),
+      row("2", { temperature: 24 }, "2026-09-12T06:02:00Z"),
+    ]);
+    const plot = createSensorPlot(points, "temperature", {
+      since: "2026-09-12T00:00:00Z",
+      until: "2026-09-12T12:00:00Z",
+    });
+    expect(plot.startTime).toBe(Date.parse("2026-09-12T00:00:00Z"));
+    expect(plot.endTime).toBe(Date.parse("2026-09-12T12:00:00Z"));
+    expect(plot.coordinates[0].x).toBeCloseTo(242);
+    expect(plot.coordinates[1].x).toBeGreaterThan(242);
+    expect(plot.coordinates[1].x).toBeLessThan(426);
   });
 
   it("handles empty, constant, and single-point series without invalid coordinates", () => {
@@ -71,6 +133,7 @@ describe("sensor time plots", () => {
     const { points } = buildSensorHistory([row("1", { temperature: 0 })]);
     const plot = createSensorPlot(points, "temperature");
     expect(plot.coordinates).toEqual([{ x: 242, y: 88 }]);
+    expect(plot.isolated).toEqual([true]);
     expect(plot.path).toBe("M242.00,88.00");
     expect(plot.high).toBeGreaterThan(plot.low);
   });

@@ -7,7 +7,6 @@ import { deviceIdSchema } from "@/lib/ttn/validation";
 export const dynamic = "force-dynamic";
 
 const querySchema = z.object({
-  sessionId: z.string().regex(/^(unknown|[a-f0-9]{32})$/).optional(),
   since: z.iso.datetime({ offset: true }).transform((value) => new Date(value)).optional(),
   until: z.iso.datetime({ offset: true }).transform((value) => new Date(value)).optional(),
   beforeId: z.string().regex(/^[1-9]\d{0,18}$/).transform(BigInt)

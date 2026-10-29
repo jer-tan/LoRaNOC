@@ -214,7 +214,7 @@ If any telemetry request returns `401`, polling stops and the browser returns to
 | `GET /api/uplink-exports` | Better Auth session required; bounded JSON array download |
 | `GET /api/devices` | Better Auth session or device API key required |
 | `GET /api/devices/[deviceId]` | Better Auth session required |
-| `GET /api/devices/[deviceId]/history` | Better Auth session required; sensor history by LoRaWAN session |
+| `GET /api/devices/[deviceId]/history` | Better Auth session required; unified sensor history across LoRaWAN sessions |
 | `GET /api/devices/[deviceId]/readings` | Better Auth session or device API key required; latest and historical status and decoded readings |
 | `GET /api/stats` | Better Auth session required |
 | `GET`, `POST`, `PATCH`, `DELETE /api/admin/users` | Better Auth administrator required |
@@ -272,13 +272,13 @@ When `history.hasMore` is true, request the next page with `beforeId=history.nex
 
 ### Device sensor history
 
-Device pages plot numeric sensor measurements by LoRaWAN session. The session selector uses `uplink_message.session_key_id` from the preserved TTN request, scoped by application, as described in the [TTN uplink data format](https://www.thethingsindustries.com/docs/integrations/data-formats/). The API exposes an opaque hash as the selector ID. No schema migration or historical backfill is needed. Packets without a session identifier are grouped as **Session unknown**, which may span multiple sessions; frame-counter resets are not used to guess session boundaries.
+Device pages plot numeric sensor measurements as a unified time series across all LoRaWAN sessions. Instead of splitting measurements by session identifier or frame-counter resets, uplinks are ordered chronologically on a continuous receive-time axis.
 
-The graphs include temperature (including CJMCU-9808), humidity, pressure, solar radiation, wind speed, acceleration, gyroscope measurements, and other numeric decoded fields. Each trace uses its own engineering units and receive-time axis. Missing or invalid readings leave gaps, zero remains a valid measurement, and nonnumeric metadata such as RTC timestamps is excluded. Hover or touch a graph, or use its keyboard-accessible reading slider, to inspect the timestamp, frame counter, and value. Minimum and maximum values describe the displayed readings only.
+The graphs include temperature (including CJMCU-9808), humidity, pressure, solar radiation, wind speed, acceleration, gyroscope measurements, and other numeric decoded fields. Each trace uses its own engineering units and receive-time axis. Silence longer than the adaptive inactivity threshold (3× the median uplink interval, with a 5-minute minimum) or invalid/missing readings break the trace into unconnected blank gaps, zero remains a valid measurement, and nonnumeric metadata such as RTC timestamps is excluded. Isolated readings flanked by offline gaps or invalid readings render as discrete dots. Hover or touch a graph, or use its keyboard-accessible reading slider, to inspect the timestamp, frame counter, and value. Minimum and maximum values describe the displayed readings only.
 
-Select a session, optionally apply local start/end dates, and filter by measurement type. History refreshes every 30 seconds while auto-refresh is enabled. The session list shows the 100 most recently observed sessions; each history page contains up to 2,000 uplinks and 64 distinct numeric fields. Earlier/newer controls page through long sessions without downsampling. The displayed count and receive-time range describe the current page, while the session count covers the complete session.
+Choose a quick time-window preset (`24h`, `7d`, `30d`, or `All`), optionally apply custom local start/end dates, and filter by measurement type. History refreshes every 30 seconds while auto-refresh is enabled. Each history page contains up to 2,000 uplinks and 64 distinct numeric fields, and earlier/newer controls page through longer histories without downsampling. The displayed count and receive-time range describe the current page alongside total stored uplinks for the device.
 
-`GET /api/devices/[deviceId]/history` accepts optional `sessionId` (the returned hash or `unknown`), `since` and `until` (inclusive ISO timestamps with timezone), and `beforeId` (an uplink cursor). Omitting `sessionId` selects the most recently observed session. Responses include session summaries, metric definitions, chronological measurement points, and pagination metadata, with `Cache-Control: no-store`. Raw-only payloads use the same version 3–5 decoder as the uplink feed. Date filters and cursors are always applied within the selected device and session.
+`GET /api/devices/[deviceId]/history` accepts optional `since` and `until` (inclusive ISO timestamps with timezone) and `beforeId` (an uplink cursor). Responses include device-wide summary bounds (`asOf`, `firstSeen`, `lastSeen`, `totalUplinks`), metric definitions, chronological measurement points, and pagination metadata, with `Cache-Control: no-store`. Raw-only payloads use the same version 3–5 decoder as the uplink feed.
 
 ## Account roles and management
 
