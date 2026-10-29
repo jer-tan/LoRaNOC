@@ -42,7 +42,6 @@ const responseExample = JSON.stringify({
 export function ApiReference({ baseUrl }: { baseUrl: string }) {
   const [request, setRequest] = useState(initialRequest);
   const [devices, setDevices] = useState<DeviceSummary[]>([]);
-  const [deviceSearch, setDeviceSearch] = useState("");
   const [deviceRefresh, setDeviceRefresh] = useState(0);
   const [devicesLoading, setDevicesLoading] = useState(true);
   const [devicesError, setDevicesError] = useState("");
@@ -56,23 +55,23 @@ export function ApiReference({ baseUrl }: { baseUrl: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
+    async function loadDevices() {
       try {
-        const params = new URLSearchParams({ search: deviceSearch });
-        const response = await fetch(`/api/devices?${params}`, { cache: "no-store", signal: controller.signal });
+        const response = await fetch("/api/devices", { cache: "no-store", signal: controller.signal });
         if (response.status === 401) throw new Error("Your session has expired. Sign in again to load devices.");
-        if (!response.ok) throw new Error("Unable to load devices. Try searching again.");
+        if (!response.ok) throw new Error("Unable to load devices. Try again.");
         const body = await response.json() as { devices: DeviceSummary[] };
-        if (!Array.isArray(body.devices)) throw new Error("Unable to load devices. Try searching again.");
+        if (!Array.isArray(body.devices)) throw new Error("Unable to load devices. Try again.");
         if (!controller.signal.aborted) { setDevices(body.devices); setDevicesError(""); }
       } catch (reason) {
         if (!controller.signal.aborted) setDevicesError(reason instanceof Error ? reason.message : "Unable to load devices.");
       } finally {
         if (!controller.signal.aborted) setDevicesLoading(false);
       }
-    }, deviceSearch ? 250 : 0);
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [deviceSearch, deviceRefresh]);
+    }
+    void loadDevices();
+    return () => controller.abort();
+  }, [deviceRefresh]);
 
   const deviceId = request.deviceId.trim();
   let requestPath: string | null = null;
@@ -145,15 +144,13 @@ printf '\\n'`;
               </div>
 
               <div className="api-fields">
-                <div className="api-field api-field-device">
-                  <label htmlFor="api-device-search">Find a device <span>Optional</span></label>
-                  <input id="api-device-search" className="control mono" value={deviceSearch} onChange={(event) => { setDeviceSearch(event.target.value); setDevicesLoading(true); setDevicesError(""); update("deviceId", ""); }} placeholder="Search device IDs…" maxLength={255} autoComplete="off" />
+                <div className="api-field">
                   <label htmlFor="api-device-id">Device ID <span>Required</span></label>
                   <select id="api-device-id" className="control mono" value={request.deviceId} onChange={(event) => update("deviceId", event.target.value)} required disabled={devicesLoading || Boolean(devicesError) || devices.length === 0} aria-describedby="api-device-help">
                     <option value="">{devicesLoading ? "Loading devices…" : devices.length ? "Select a device" : "No devices found"}</option>
                     {devices.map((device) => <option key={device.deviceId} value={device.deviceId}>{device.deviceId}</option>)}
                   </select>
-                  <small id="api-device-help">{devicesError ? <>{devicesError} <button className="api-inline-link" type="button" onClick={() => { setDevicesLoading(true); setDevicesError(""); setDeviceRefresh((value) => value + 1); }}>Retry</button></> : <>Search or choose a device from <Link href="/devices">Devices</Link>.</>}</small>
+                  <small id="api-device-help">{devicesError ? <>{devicesError} <button className="api-inline-link" type="button" onClick={() => { setDevicesLoading(true); setDevicesError(""); setDeviceRefresh((value) => value + 1); }}>Retry</button></> : <>Choose a device from <Link href="/devices">Devices</Link>.</>}</small>
                 </div>
                 <div className="api-field">
                   <label htmlFor="api-limit">History limit</label>

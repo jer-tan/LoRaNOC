@@ -53,12 +53,11 @@ describe("API documentation interactions", () => {
     await screen.findByText("No API keys yet.");
   });
 
-  it("loads, searches and selects devices before sending a session-authenticated request", async () => {
+  it("loads and selects devices before sending a session-authenticated request", async () => {
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
       const url = new URL(String(input), "http://localhost");
       if (url.pathname === "/api/devices") {
-        const deviceId = url.searchParams.get("search") ? "node-bravo" : "node-alpha";
-        return { ok: true, status: 200, json: async () => ({ devices: [{ deviceId }] }) };
+        return { ok: true, status: 200, json: async () => ({ devices: [{ deviceId: "node-alpha" }, { deviceId: "node-bravo" }] }) };
       }
       return { ok: true, status: 200, text: async () => JSON.stringify({ status: { state: "online" } }) };
     });
@@ -67,6 +66,7 @@ describe("API documentation interactions", () => {
     Object.defineProperty(navigator, "clipboard", { value: clipboard, configurable: true });
 
     render(<ApiReference baseUrl="https://monitor.example" />);
+    expect(screen.queryByLabelText(/Find a device/)).toBeNull();
     await screen.findByRole("option", { name: "node-alpha" });
     const selector = screen.getByLabelText(/Device ID/);
     fireEvent.change(selector, { target: { value: "node-alpha" } });
@@ -78,8 +78,6 @@ describe("API documentation interactions", () => {
     expect(screen.getByLabelText("Response body").textContent).toContain('"online"');
     expect(fetchMock).toHaveBeenCalledWith("/api/devices/node-alpha/readings?limit=50", expect.objectContaining({ credentials: "same-origin" }));
 
-    fireEvent.change(screen.getByLabelText(/Find a device/), { target: { value: "bravo" } });
-    await screen.findByRole("option", { name: "node-bravo" });
     fireEvent.change(selector, { target: { value: "node-bravo" } });
     expect(screen.getByText("/api/devices/node-bravo/readings?limit=50")).toBeTruthy();
   });
