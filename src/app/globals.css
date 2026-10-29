@@ -31,6 +31,9 @@
   --elevation-shadow: 0 18px 48px rgba(0, 42, 92, 0.14);
   --drawer-backdrop: rgba(0, 25, 45, 0.42);
   --shimmer: rgba(0, 53, 114, 0.055);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23536a73' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --select-chevron-secondary: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%233f5963' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --select-chevron-admin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23007f78' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 @media (prefers-color-scheme: dark) {
@@ -62,6 +65,9 @@
     --elevation-shadow: 0 18px 50px rgba(0, 0, 0, 0.38);
     --drawer-backdrop: rgba(0, 0, 0, 0.56);
     --shimmer: rgba(255, 255, 255, 0.045);
+    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394aaac' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    --select-chevron-secondary: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23c6d4d4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    --select-chevron-admin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2350c8bc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   }
 }
 
@@ -160,7 +166,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .toolbar { min-height: 60px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--trace-line); }
 .field-group { display: flex; align-items: center; gap: 8px; }
 .field-label { color: var(--signal-muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
-.control { min-height: 36px; border: 1px solid var(--trace-line); border-radius: 5px; background: var(--spectrum-inset); color: var(--signal-ink); padding: 0 10px; }
+.control { min-height: 36px; border: 1px solid var(--trace-line); border-radius: 5px; background-color: var(--spectrum-inset); color: var(--signal-ink); padding: 0 10px; }
+select.control, .role-select { -webkit-appearance: none; appearance: none; padding-right: 32px; background-image: var(--select-chevron); background-repeat: no-repeat; background-position: right 9px center; background-size: 14px 14px; }
+select.control:not(:disabled), .role-select:not(:disabled) { cursor: pointer; }
+select.control:disabled, .role-select:disabled { cursor: not-allowed; }
 .control:hover { border-color: var(--trace-strong); }
 .control.search { width: min(280px, 30vw); }
 .toolbar-spacer { flex: 1; }
@@ -381,8 +390,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .account-name { color: var(--signal-ink); font-weight: 600; }
 .account-email-cell { color: var(--signal-secondary) !important; font-size: 12px; white-space: nowrap; }
 .current-user-badge { margin-left: 8px; padding: 2px 5px; border-radius: 3px; background: var(--packet-green-dim); color: var(--packet-green); font: 650 9px "IBM Plex Sans Variable", sans-serif; letter-spacing: .08em; vertical-align: 1px; }
-.role-select { min-height: 34px; padding: 0 28px 0 10px; border: 1px solid var(--trace-line); border-radius: 4px; background: var(--spectrum-inset); color: var(--signal-secondary); font-size: 12px; font-weight: 600; }
-.role-select.admin { border-color: color-mix(in srgb, var(--packet-green) 25%, transparent); color: var(--packet-green); }
+.role-select { min-height: 34px; padding: 0 32px 0 11px; border: 1px solid var(--trace-line); border-radius: 4px; background-color: var(--spectrum-inset); background-image: var(--select-chevron-secondary); color: var(--signal-secondary); font-size: 12px; font-weight: 600; }
+.role-select.admin { border-color: color-mix(in srgb, var(--packet-green) 25%, transparent); background-image: var(--select-chevron-admin); color: var(--packet-green); }
 .account-created { color: var(--signal-secondary) !important; font-size: 12px; white-space: nowrap; }
 .account-actions { text-align: right; }
 .account-delete { min-height: 34px; padding: 0 10px; }
@@ -397,7 +406,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .account-drawer-header p { margin: 5px 0 0; color: var(--signal-muted); font-size: 12px; }
 .account-drawer-body { flex: 1; overflow-y: auto; padding: 20px; }
 .account-drawer-body .form-field { margin-bottom: 18px; }
-.account-drawer-body .form-field input, .account-drawer-body .account-select { background: var(--spectrum-inset); }
+.account-drawer-body .form-field input, .account-drawer-body .account-select { background-color: var(--spectrum-inset); }
 .drawer-notice { margin: 0 0 18px; }
 .account-drawer-footer { min-height: 68px; padding: 12px 20px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--trace-line); background: var(--spectrum-raised); }
 
