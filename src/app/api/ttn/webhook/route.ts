@@ -3,6 +3,7 @@ import { ZodError } from "zod";
 
 import { db } from "@/db";
 import { ttnGatewayReceptions, ttnUplinks } from "@/db/schema";
+import { recordIngestionOutcome } from "@/lib/data/ingestion-health";
 import { getServerEnv } from "@/lib/env";
 import { parseTTNUplink } from "@/lib/ttn/parser";
 import { isValidWebhookSecret } from "@/lib/ttn/webhook-auth";
@@ -26,11 +27,13 @@ export async function POST(request: Request) {
   const incomingSecret = request.headers.get("x-ttn-webhook-secret");
 
   if (!isValidWebhookSecret(incomingSecret, expectedSecret)) {
+    console.warn("[TTN UPLINK]", { event: "authentication_rejected" });
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const contentLength = Number(request.headers.get("content-length") ?? 0);
   if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+    await recordIngestionOutcome("invalid");
     return Response.json({ error: "Payload too large" }, { status: 413 });
   }
 
@@ -38,10 +41,12 @@ export async function POST(request: Request) {
   try {
     const body = await request.text();
     if (Buffer.byteLength(body, "utf8") > MAX_BODY_BYTES) {
+      await recordIngestionOutcome("invalid");
       return Response.json({ error: "Payload too large" }, { status: 413 });
     }
     raw = JSON.parse(body);
   } catch {
+    await recordIngestionOutcome("invalid");
     return Response.json({ error: "Malformed JSON" }, { status: 400 });
   }
 
@@ -50,7 +55,8 @@ export async function POST(request: Request) {
     parsed = parseTTNUplink(raw);
   } catch (error) {
     const issues = validationIssues(error);
-    console.warn("[TTN UPLINK] validation failed", issues ?? "Unexpected parser error");
+    console.warn("[TTN UPLINK]", { event: "validation_failed", issues: issues ?? [] });
+    await recordIngestionOutcome("invalid");
 
     return Response.json(
       {
@@ -118,22 +124,13 @@ export async function POST(request: Request) {
         });
     }
 
-    if (inserted[0]?.id) {
-      console.info(
-        [
-          "[TTN UPLINK]",
-          `Device: ${parsed.deviceId}`,
-          `FCnt: ${parsed.fCnt?.toString() ?? "n/a"}`,
-          `RSSI: ${parsed.rssi ?? "n/a"}`,
-          `SNR: ${parsed.snr ?? "n/a"}`,
-          `Received: ${(parsed.receivedAt ?? now).toISOString()}`,
-        ].join("\n"),
-      );
-    }
-
+    const outcome = inserted[0]?.id ? "accepted" : "duplicates";
+    console.info("[TTN UPLINK]", { event: "delivery_stored", outcome });
+    await recordIngestionOutcome(outcome);
     return Response.json({ success: true });
-  } catch (error) {
-    console.error("[TTN UPLINK] persistence failed", error instanceof Error ? error.message : "Unknown error");
+  } catch {
+    console.error("[TTN UPLINK]", { event: "persistence_failed" });
+    await recordIngestionOutcome("failures");
     return Response.json({ error: "Unable to store uplink" }, { status: 500 });
   }
 }

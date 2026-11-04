@@ -1,6 +1,7 @@
 import {
   bigint,
   bigserial,
+  boolean,
   index,
   integer,
   jsonb,
@@ -9,6 +10,7 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  uuid,
 } from "drizzle-orm/pg-core";
 
 export const ttnUplinks = pgTable(
@@ -52,6 +54,7 @@ export const ttnUplinks = pgTable(
       table.serverReceivedAt.desc(),
       table.id.desc(),
     ),
+    index("ttn_uplinks_application_device_received_idx").on(table.applicationId, table.deviceId, table.serverReceivedAt.desc(), table.id.desc()),
   ],
 );
 
@@ -82,3 +85,27 @@ export const ttnGatewayReceptions = pgTable(
     ),
   ],
 );
+
+export const deviceInventory = pgTable("device_inventory", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  applicationId: text("application_id").notNull().default(""),
+  deviceId: text("device_id").notNull(),
+  displayName: text("display_name").notNull().default(""),
+  site: text("site").notNull().default(""),
+  owner: text("owner").notNull().default(""),
+  notes: text("notes").notNull().default(""),
+  expectedIntervalSeconds: integer("expected_interval_seconds").notNull().default(60),
+  allowedMissedIntervals: integer("allowed_missed_intervals").notNull().default(5),
+  maintenance: boolean("maintenance").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+}, (table) => [uniqueIndex("device_inventory_identity_uidx").on(table.applicationId, table.deviceId)]);
+
+export const ttnIngestionHourly = pgTable("ttn_ingestion_hourly", {
+  bucket: timestamp("bucket", { withTimezone: true, mode: "date" }).primaryKey(),
+  observedAt: timestamp("observed_at", { withTimezone: true, mode: "date" }).notNull(),
+  accepted: integer("accepted").notNull().default(0),
+  duplicates: integer("duplicates").notNull().default(0),
+  invalid: integer("invalid").notNull().default(0),
+  failures: integer("failures").notNull().default(0),
+});

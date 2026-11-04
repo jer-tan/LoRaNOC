@@ -35,7 +35,7 @@ const WINDOW_EYEBROWS: Record<TimePreset | "custom", string> = {
   custom: "Custom date range",
 };
 
-export function DeviceSensorHistory({ deviceId }: { deviceId: string }) {
+export function DeviceSensorHistory({ deviceId, applicationId }: { deviceId: string; applicationId?: string }) {
   const id = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const [preset, setPreset] = useState<TimePreset | "custom">("all");
@@ -53,7 +53,7 @@ export function DeviceSensorHistory({ deviceId }: { deviceId: string }) {
   } | null>(null);
 
   const beforeId = cursors[cursors.length - 1] ?? "";
-  const queryKey = `${deviceId}|${preset}|${range.since}|${range.until}|${pinnedSince}|${beforeId}`;
+  const queryKey = `${JSON.stringify([applicationId, deviceId])}|${preset}|${range.since}|${range.until}|${pinnedSince}|${beforeId}`;
   const active = result?.key === queryKey ? result : undefined;
   const data = active?.data;
   const error = active?.error;
@@ -70,6 +70,7 @@ export function DeviceSensorHistory({ deviceId }: { deviceId: string }) {
         : range.since;
       const effectiveUntil = preset === "custom" ? range.until : "";
       const params = new URLSearchParams();
+      if (applicationId !== undefined) params.set("applicationId", applicationId);
       if (effectiveSince) params.set("since", effectiveSince);
       if (effectiveUntil) params.set("until", effectiveUntil);
       if (beforeId) params.set("beforeId", beforeId);
@@ -105,7 +106,7 @@ export function DeviceSensorHistory({ deviceId }: { deviceId: string }) {
     }
     void load();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [deviceId, preset, range.since, range.until, pinnedSince, beforeId, queryKey, revision, autoRefresh]);
+  }, [deviceId, applicationId, preset, range.since, range.until, pinnedSince, beforeId, queryKey, revision, autoRefresh]);
 
   function clearDateInputs() {
     const form = formRef.current;

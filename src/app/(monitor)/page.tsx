@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { OperationsError } from "@/lib/operations-error";
 
 import { LiveUplinkFeed } from "@/components/dashboard/LiveUplinkFeed";
 import { getServerEnv } from "@/lib/env";
@@ -19,19 +21,26 @@ export default async function DashboardPage({
   const rawSearch = typeof query.q === "string" ? query.q : "";
   const deviceId = rawDevice && deviceIdSchema.safeParse(rawDevice).success ? rawDevice : "";
   const search = rawSearch.slice(0, 255);
+  const applicationId = typeof query.applicationId === "string" ? query.applicationId.trim().slice(0, 255) : undefined;
 
-  const [initial, stats, devices] = await Promise.all([
-    listUplinks({ deviceId: deviceId || undefined, search: search || undefined, limit: 50 }),
-    getStats(),
-    listDevices(),
-  ]);
+  let result;
+  try {
+    result = await Promise.all([
+      listUplinks({ deviceId: deviceId || undefined, applicationId, search: search || undefined, limit: 50 }),
+      getStats(), listDevices(),
+    ]);
+  } catch (error) {
+    if (error instanceof OperationsError && error.status === 409) return <div className="panel ops-block"><h1 className="page-title">Choose a field device</h1><p>{error.message}</p><Link className="button" href="/devices">Open devices</Link></div>;
+    throw error;
+  }
+  const [initial, stats, devices] = result;
 
   return (
     <>
       <div className="page-heading">
         <div><div className="eyebrow">FCRI Urban Heat Island Observatory</div><h1 className="page-title">Live environmental uplinks</h1></div>
       </div>
-      <LiveUplinkFeed initial={initial} initialStats={stats} devices={devices} initialFilter={{ deviceId, search }} endpoint={getServerEnv().BETTER_AUTH_URL.replace(/\/$/, "")} />
+      <LiveUplinkFeed key={JSON.stringify([applicationId, deviceId, search])} initial={initial} initialStats={stats} devices={devices} initialFilter={{ deviceId, applicationId, search }} endpoint={getServerEnv().BETTER_AUTH_URL.replace(/\/$/, "")} />
     </>
   );
 }

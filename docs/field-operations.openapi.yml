@@ -1,0 +1,1994 @@
+openapi: 3.1.0
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+info:
+  title: LoRaNOC Field Operations API
+  version: 1.0.0
+  description: >-
+    A Better Auth browser session is required. Device API keys and TTN webhook secrets do not
+    authorize these resources. All responses use private, no-store caching.
+
+
+    Fleet and alert status is derived when requested, rather than persisted as an incident history.
+    Inventory changes require an administrator session and an Origin header with the same scheme,
+    host, and port as the request.
+servers:
+  - url: /api
+security:
+  - SessionCookie: []
+  - SecureSessionCookie: []
+tags:
+  - name: Fleet
+    description: Observed and registered device identities and administrator-managed metadata.
+  - name: Alerts
+    description: Current derived overdue and invalid-sensor conditions.
+  - name: Gateways
+    description: Observed gateway traffic, not gateway power or availability state.
+  - name: Research
+    description: Bounded measurement comparison and CSV with identical submitted selection semantics.
+  - name: Ingestion
+    description: Best-effort request counters and separate telemetry-storage evidence.
+  - name: Contracts
+    description: Authenticated contract downloads.
+paths:
+  /fleet:
+    get:
+      tags:
+        - Fleet
+      operationId: listFleet
+      summary: List registered and observed field devices
+      description: >-
+        Returns the union of current inventory registrations and observed (applicationId, deviceId)
+        pairs. Application receipt time drives reporting status. The same device name in different
+        applications remains separate. Search matches device ID, application ID, configured display
+        name, or owner without case sensitivity. Site matches the current configured site exactly.
+        Counts apply search and site before the status filter; total applies every filter. Sites
+        lists all current nonempty configured sites, independent of the active filters. Pagination
+        applies only to items. Status uses the current registered reporting interval multiplied by
+        allowed missed intervals, or 300 seconds when unconfigured. A never-seen device remains
+        never_seen even after its initial grace expires; /alerts reports the overdue condition.
+        Maintenance overrides reporting state and suppresses alerts. Results are evaluated at the
+        returned asOf; repeated page requests are fresh snapshots.
+
+
+        Snapshot evaluation is capped at 1,000 combined distinct observed and registered
+        application/device identities. The server checks up to 1,001 identities from each source to
+        detect overflow and returns 422 fleet-too-large if either source or their combined union
+        exceeds 1,000. No partial status, counts, or alert results are returned. This cap applies
+        before search, site, status/type filters, and pagination; a smaller page or narrower filter
+        cannot bypass it.
+      parameters:
+        - $ref: "#/components/parameters/FleetSearch"
+        - $ref: "#/components/parameters/Site"
+        - $ref: "#/components/parameters/FleetStatus"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: One page of scoped field devices and counts.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FleetResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/FleetSnapshotLimit"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags:
+        - Fleet
+      operationId: registerInventory
+      summary: Register optional metadata for a device identity
+      description: >-
+        Requires a same-origin administrator browser session. Registration does not create telemetry
+        or change the ingestion path. Application scope is explicit: applicationId="" represents the
+        unspecified application; null is not accepted. String fields are trimmed. Omitted
+        configuration fields receive their documented defaults. A duplicate application/device
+        registration returns 409. JSON bodies are limited to 16,384 UTF-8 bytes.
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        $ref: "#/components/requestBodies/Inventory"
+      responses:
+        "201":
+          description: The new inventory configuration. Identity remains in the request and fleet record.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryConfiguration"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /fleet/{id}:
+    patch:
+      tags:
+        - Fleet
+      operationId: replaceInventoryConfiguration
+      summary: Replace configuration for an existing inventory identity
+      description: >-
+        Requires a same-origin administrator browser session. Despite the PATCH method, the
+        validated input replaces the configuration: omitted optional fields receive defaults rather
+        than retaining old values. Supply deviceId and the matching applicationId (or empty string
+        for unspecified scope). Identity cannot be changed. If the opaque inventory ID is missing or
+        the supplied identity differs, the result is 404. Telemetry is preserved. The registration
+        time is preserved and updatedAt changes. JSON bodies are limited to 16,384 UTF-8 bytes.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Opaque inventory UUID returned by the fleet API.
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        $ref: "#/components/requestBodies/Inventory"
+      responses:
+        "200":
+          description: The updated configuration.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventoryConfiguration"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /alerts:
+    get:
+      tags:
+        - Alerts
+      operationId: listCurrentAlerts
+      summary: List current derived device issues
+      description: >-
+        Uses one current fleet snapshot. Overdue alerts arise at or after the application-receipt
+        reporting deadline, including a never-seen node only after registration plus its reporting
+        window. Sensor alerts arise only from explicit invalidity in the latest decoded payload;
+        absent payloads and unspecified validity do not invent failures. One sensor alert lists all
+        affected readings for a device. A device can have separate overdue and sensor alerts.
+        Maintenance suppresses both. Healthy updates remove the relevant condition on the next read.
+        There are no acknowledgments, retained incidents, or notification deliveries. Search and
+        site scope both rows and counts; counts are calculated before the type filter, while total
+        includes that filter. Sites lists all configured sites. Pagination applies only to items.
+
+
+        Snapshot evaluation is capped at 1,000 combined distinct observed and registered
+        application/device identities. The server checks up to 1,001 identities from each source to
+        detect overflow and returns 422 fleet-too-large if either source or their combined union
+        exceeds 1,000. No partial status, counts, or alert results are returned. This cap applies
+        before search, site, status/type filters, and pagination; a smaller page or narrower filter
+        cannot bypass it.
+      parameters:
+        - $ref: "#/components/parameters/FleetSearch"
+        - $ref: "#/components/parameters/Site"
+        - $ref: "#/components/parameters/AlertType"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: One page of current alerts and type counts.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/FleetSnapshotLimit"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /gateways:
+    get:
+      tags:
+        - Gateways
+      operationId: listGateways
+      summary: List gateways with trailing 24-hour traffic
+      description: >-
+        The half-open traffic window is [asOf minus 24 hours, asOf). Reception time falls back to
+        application receipt time when absent. Historical gateway identities remain visible when they
+        have receptions before asOf but no traffic in the selected window; their counts are zero and
+        mean signals are null. lastObservedAt can precede windowStart. Search is a case-insensitive
+        literal substring of the gateway ID, using "Unknown gateway ID" for missing IDs. All rows
+        with missing gateway IDs share the unknown category; this does not identify one physical
+        gateway. summary counts cover all matching gateways, not just this page: distinct uplinks
+        and distinct application/device pairs are deduplicated across those gateways and must not be
+        calculated by summing per-gateway counts. Unknown and repeated query parameters are
+        rejected. Reuse returned asOf on later pages and detail requests to retain the time cutoff;
+        concurrent storage changes can still change results. No offline or powered-off state is
+        inferred.
+      parameters:
+        - $ref: "#/components/parameters/GatewaySearch"
+        - $ref: "#/components/parameters/AsOf"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Gateway summaries and window-wide traffic counts.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayListResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /gateways/{key}:
+    get:
+      tags:
+        - Gateways
+      operationId: getGatewayTraffic
+      summary: Inspect one gateway and its paginated heard-device identities
+      description: >-
+        Use the collision-safe key returned by /gateways. The literal key unknown selects receptions
+        with a missing gateway ID; id:unknown selects a named gateway whose ID is "unknown".
+        URL-encode the whole key in the path. The 24-hour traffic window is [windowStart,
+        windowEnd), ending at asOf. Hourly buckets are UTC-aligned and number 24 or 25 depending on
+        whether the window boundaries align with an hour; the first and last buckets can contain
+        partial-hour traffic. Empty buckets have zero counts and null signal averages. Devices are
+        distinct application/device pairs heard inside the window, ordered by their latest observed
+        reception. page/pageSize affect devices only. A historically observed but idle gateway
+        returns 200 with zero current traffic; 404 means no reception was observed before asOf.
+        Unknown and repeated query parameters are rejected.
+      parameters:
+        - name: key
+          in: path
+          required: true
+          description: Collision-safe gateway route key returned by the collection.
+          schema:
+            $ref: "#/components/schemas/GatewayKey"
+          examples:
+            named:
+              value: id:campus-gateway-01
+            missing:
+              value: unknown
+            namedUnknown:
+              value: id:unknown
+        - $ref: "#/components/parameters/AsOf"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Gateway summary, UTC hourly traffic, and one page of heard identities.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayDetailResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /research:
+    get:
+      tags:
+        - Research
+      operationId: compareResearchMeasurements
+      summary: Compare a bounded scoped measurement selection
+      description: >-
+        Compare one numerical measurement for one to four exact application/device identities over
+        [since, until). The API requires all filters; the UI chooses its own default 24-hour range.
+        The end must be later than the start, and the range may be at most 31 days (2,678,400
+        seconds). At most 10,000 combined source uplinks are returned; overflow returns 422 without
+        a partial result.
+
+
+        Filtering uses the TTN receive timestamp, falling back to the application receipt timestamp.
+        Statistics include numerical values with valid or unspecified validity, preserve zero, and
+        exclude explicitly invalid or absent values. Missing and invalid measurements remain
+        distinguishable in measurements and validity totals. Hourly and daily summaries use UTC;
+        boundary buckets contain only measurements inside the selection. Completeness uses the
+        current registered interval, starts no earlier than registration, and counts occupied
+        reporting slots, so bursts cannot inflate coverage. Valid-slot coverage counts only
+        explicitly valid measurements. Current configuration does not reconstruct historical
+        maintenance or reporting settings. Unconfigured devices have null coverage. Unknown but
+        well-formed identities return empty summaries, not 404.
+
+
+        Only device may repeat. Supply metric, since, and until exactly once; unsupported query
+        names and duplicate identities return 400.
+      parameters:
+        - $ref: "#/components/parameters/ResearchDevice"
+        - $ref: "#/components/parameters/ResearchMetric"
+        - $ref: "#/components/parameters/ResearchSince"
+        - $ref: "#/components/parameters/ResearchUntil"
+      responses:
+        "200":
+          description: >-
+            Complete comparison, measurement rows, and per-device statistics for the submitted
+            selection.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResearchResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ResearchLimit"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /research/export:
+    get:
+      tags:
+        - Research
+      operationId: exportResearchCsv
+      summary: Download the submitted research selection as CSV
+      description: >-
+        Compare one numerical measurement for one to four exact application/device identities over
+        [since, until). The API requires all filters; the UI chooses its own default 24-hour range.
+        The end must be later than the start, and the range may be at most 31 days (2,678,400
+        seconds). At most 10,000 combined source uplinks are returned; overflow returns 422 without
+        a partial result.
+
+
+        Filtering uses the TTN receive timestamp, falling back to the application receipt timestamp.
+        Statistics include numerical values with valid or unspecified validity, preserve zero, and
+        exclude explicitly invalid or absent values. Missing and invalid measurements remain
+        distinguishable in measurements and validity totals. Hourly and daily summaries use UTC;
+        boundary buckets contain only measurements inside the selection. Completeness uses the
+        current registered interval, starts no earlier than registration, and counts occupied
+        reporting slots, so bursts cannot inflate coverage. Valid-slot coverage counts only
+        explicitly valid measurements. Current configuration does not reconstruct historical
+        maintenance or reporting settings. Unconfigured devices have null coverage. Unknown but
+        well-formed identities return empty summaries, not 404.
+
+
+        Only device may repeat. Supply metric, since, and until exactly once; unsupported query
+        names and duplicate identities return 400.
+
+
+        Uses exactly the same filters, decoder, source limit, and validity rules as /research. CSV
+        columns are application_id, device_id, site, received_at_utc, application_received_at_utc,
+        measurement_key, measurement_label, unit, value, validity. The unspecified application is an
+        empty application_id cell. Invalid and missing measurements retain a row with an empty
+        usable value; zero is written as 0. Timestamps are UTC ISO strings. Text cells are quoted,
+        embedded quotes are doubled, and spreadsheet-formula prefixes are neutralized with a leading
+        apostrophe. Lines use CRLF.
+      parameters:
+        - $ref: "#/components/parameters/ResearchDevice"
+        - $ref: "#/components/parameters/ResearchMetric"
+        - $ref: "#/components/parameters/ResearchSince"
+        - $ref: "#/components/parameters/ResearchUntil"
+      responses:
+        "200":
+          description: Complete UTF-8 CSV attachment.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            Content-Disposition:
+              schema:
+                type: string
+                example: attachment; filename="fcri-research-2026-11-01.csv"
+            X-Content-Type-Options:
+              schema:
+                type: string
+                const: nosniff
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: "\"application_id\",\"device_id\",\"site\",\"received_at_utc\",\"application_received_at_utc\",\"measurement_key\",\"measurement_label\",\"unit\",\"value\",\"validity\"\r\n\"uhi-monitor\",\"uhi-node-01\",\"Campus\",\"2026-11-01T12:00:00.000Z\",\"2026-11-01T12:00:01.000Z\",\"temperature\",\"Temperature\",\"°C\",0,\"validity_unspecified\"\r\n"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ResearchLimit"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /ingestion-health:
+    get:
+      tags:
+        - Ingestion
+      operationId: getIngestionHealth
+      summary: Check request counters and independent storage facts
+      description: >-
+        Returns exactly 24 UTC hourly buckets: the current hour plus the previous 23. windowStart is
+        the start of the earliest bucket; asOf is the check time, and the current hour is partial.
+        These are not exact rolling 24-hour totals. observationStartedAt is the earliest actual
+        observedAt across all stored counter rows, not the first visible bucket boundary.
+        observedFrom clips that first observation to the visible window. Before observation starts,
+        hourly counts and totals are null rather than measured zero. Once observation has begun,
+        hours with no counter row have zero counts; this is best-effort instrumentation and cannot
+        prove uninterrupted observation. The first observed hour has partial coverage.
+
+
+        Counters describe authenticated request outcomes: successful new deliveries, successful
+        duplicate deliveries, invalid payloads (including malformed JSON and oversized bodies), and
+        persistence failures. Invalid webhook-secret rejections never write counters. Metrics
+        failures must not change ingestion responses and can themselves leave no counter. An uplink
+        can remain stored after a reception-write failure, so counters do not reconcile to unique
+        stored rows. lastStoredUplinkAt is an independent maximum application receipt timestamp. A
+        lightweight database readiness read, counter reads, and the storage read are independent:
+        database outages or missing counter tables can return 200 with availability flags and null
+        evidence. Raw database errors, credentials, and webhook payloads are never returned. This
+        authenticated view does not replace an external availability monitor.
+      responses:
+        "200":
+          description: Diagnostic snapshot, including explicit unavailable evidence when individual reads fail.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IngestionHealthResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /openapi/field-operations:
+    get:
+      tags:
+        - Contracts
+      operationId: downloadFieldOperationsContract
+      summary: Download this OpenAPI contract
+      description: >-
+        Requires the same Better Auth browser session as the diagnostic APIs. Returns the deployed
+        YAML file as an attachment.
+      responses:
+        "200":
+          description: The OpenAPI 3.1 YAML contract.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            Content-Disposition:
+              schema:
+                type: string
+                const: attachment; filename="field-operations.openapi.yml"
+            X-Content-Type-Options:
+              schema:
+                type: string
+                const: nosniff
+          content:
+            application/yaml:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+components:
+  securitySchemes:
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: better-auth.session_token
+      description: Better Auth browser session cookie for HTTP deployments. Device API keys are not accepted.
+    SecureSessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Secure-better-auth.session_token
+      description: Better Auth browser session cookie for HTTPS deployments. Device API keys are not accepted.
+  headers:
+    NoStore:
+      description: Private response; do not cache.
+      schema:
+        type: string
+        const: private, no-store, max-age=0
+  parameters:
+    Page:
+      name: page
+      in: query
+      description: One-based page number. Pages beyond the filtered result return an empty items array.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 10000
+        default: 1
+    PageSize:
+      name: pageSize
+      in: query
+      description: Maximum items in one page.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 25
+    FleetSearch:
+      name: search
+      in: query
+      description: >-
+        Trimmed, case-insensitive substring matching device ID, application ID, configured display
+        name, or owner.
+      schema:
+        type: string
+        maxLength: 255
+        default: ""
+    GatewaySearch:
+      name: search
+      in: query
+      description: >-
+        Trimmed, case-insensitive literal gateway ID substring. Missing IDs are searched as "Unknown
+        gateway ID".
+      schema:
+        type: string
+        maxLength: 255
+        default: ""
+    Site:
+      name: site
+      in: query
+      description: Exact current configured site after trimming. Empty string selects every site.
+      schema:
+        type: string
+        maxLength: 128
+        default: ""
+    FleetStatus:
+      name: status
+      in: query
+      description: Derived fleet state. Empty string selects every state.
+      schema:
+        type: string
+        enum:
+          - ""
+          - reporting
+          - overdue
+          - never_seen
+          - maintenance
+        default: ""
+    AlertType:
+      name: type
+      in: query
+      description: Current condition type. Empty string selects both types.
+      schema:
+        type: string
+        enum:
+          - ""
+          - overdue
+          - sensor
+        default: ""
+    AsOf:
+      name: asOf
+      in: query
+      description: >-
+        Timezone-aware ISO snapshot time, at or before request time. Defaults to now. Reuse the
+        collection response value for later pages and detail requests.
+      schema:
+        type: string
+        format: date-time
+      example: "2026-11-03T12:30:00Z"
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      description: >-
+        Browser origin. Its scheme, host, and port must match the request origin. Requires an
+        administrator session in addition to this header.
+      schema:
+        type: string
+        format: uri
+      example: https://loranoc.example.org
+    ResearchDevice:
+      name: device
+      in: query
+      required: true
+      style: form
+      explode: true
+      description: >-
+        Repeat device once per selected identity, one to four times. Each value is a JSON string
+        encoding [applicationId, deviceId], with two strings. Use an empty first string for the
+        unspecified application; JSON null is not accepted on the wire. IDs must have no surrounding
+        whitespace or control characters and no duplicates. URL-encode each JSON string. Example:
+        device=%5B%22uhi-monitor%22%2C%22uhi-node-01%22%5D&device=%5B%22%22%2C%22node-02%22%5D.
+      schema:
+        type: array
+        minItems: 1
+        maxItems: 4
+        uniqueItems: true
+        items:
+          type: string
+          contentMediaType: application/json
+          contentSchema:
+            $ref: "#/components/schemas/ResearchDeviceTuple"
+      example:
+        - "[\"uhi-monitor\",\"uhi-node-01\"]"
+        - "[\"\",\"node-02\"]"
+    ResearchMetric:
+      name: metric
+      in: query
+      required: true
+      description: >-
+        One recognized numerical measurement; different temperature sensors and wind units remain
+        separate measurements.
+      schema:
+        $ref: "#/components/schemas/ResearchMetricKey"
+      example: sht45.temperature_c
+    ResearchSince:
+      name: since
+      in: query
+      required: true
+      description: >-
+        Inclusive effective receive timestamp. Must be before until; the full selection may span at
+        most 31 days.
+      schema:
+        type: string
+        format: date-time
+      example: "2026-11-01T00:00:00Z"
+    ResearchUntil:
+      name: until
+      in: query
+      required: true
+      description: >-
+        Exclusive effective receive timestamp. Timezone is required. The API does not require this
+        timestamp to be at or before now.
+      schema:
+        type: string
+        format: date-time
+      example: "2026-11-02T00:00:00Z"
+  requestBodies:
+    Inventory:
+      required: true
+      description: >-
+        Strict JSON object, maximum 16,384 UTF-8 bytes. Unknown fields are rejected. Configuration
+        fields omitted from POST or PATCH receive defaults.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/InventoryInput"
+          example:
+            applicationId: uhi-monitor
+            deviceId: uhi-node-01
+            displayName: Campus weather station
+            site: Campus
+            owner: Field engineering
+            notes: ""
+            expectedIntervalSeconds: 60
+            allowedMissedIntervals: 5
+            maintenance: false
+  responses:
+    InvalidRequest:
+      description: >-
+        Invalid parameters, path key, JSON, or fields. Research timestamps must be timezone-aware
+        with since earlier than until.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unauthorized:
+      description: >-
+        A valid Better Auth browser session is required; device API keys do not authorize this
+        resource.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: >-
+        The signed-in user is not an administrator, or the required same-origin Origin header is
+        missing or mismatched.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: >-
+        The inventory record and supplied immutable identity do not match, or the requested gateway
+        has no reception before asOf.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Conflict:
+      description: >-
+        This exact application/device identity is already registered; edit its existing inventory
+        configuration.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    PayloadTooLarge:
+      description: The inventory JSON body exceeds 16,384 UTF-8 bytes.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    ResearchLimit:
+      description: >-
+        More than four devices, a range longer than 31 days, or more than 10,000 combined source
+        uplinks. Choose fewer devices or a shorter range; no partial result is returned.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    InternalError:
+      description: The server could not complete the operation. Error details and credentials are not exposed.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    FleetSnapshotLimit:
+      description: >-
+        The fleet snapshot exceeds 1,000 combined observed and registered application/device
+        identities. Returns /api/problems/fleet-too-large before filtering or pagination, without a
+        partial result. A larger fleet requires database-level paging before complete status and
+        alert evaluation.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    Count:
+      type: integer
+      minimum: 0
+    Timestamp:
+      type: string
+      format: date-time
+    NullableTimestamp:
+      type:
+        - string
+        - "null"
+      format: date-time
+    NullableNumber:
+      type:
+        - number
+        - "null"
+    DecimalUplinkId:
+      type: string
+      pattern: ^[1-9][0-9]*$
+      description: PostgreSQL uplink ID encoded as a decimal string.
+    DeviceIdentity:
+      type: object
+      additionalProperties: false
+      required:
+        - applicationId
+        - deviceId
+      properties:
+        applicationId:
+          type:
+            - string
+            - "null"
+          maxLength: 255
+          description: Exact application identity. Null represents the unspecified application.
+        deviceId:
+          type: string
+          description: Exact device identity within its application.
+          minLength: 1
+          maxLength: 255
+    DeviceKey:
+      type: string
+      description: Opaque collision-safe JSON string encoding [applicationId or empty string, deviceId].
+      examples:
+        - "[\"uhi-monitor\",\"uhi-node-01\"]"
+        - "[\"\",\"node-02\"]"
+    FleetState:
+      type: string
+      enum:
+        - reporting
+        - overdue
+        - never_seen
+        - maintenance
+      description: >-
+        reporting: application receipt age is below the effective window; overdue: a seen device has
+        reached that deadline; never_seen: registered without telemetry; maintenance: administrator
+        pause overrides the other states. A never_seen node can produce an overdue alert after its
+        initial grace expires.
+    InventoryInput:
+      type: object
+      additionalProperties: false
+      required:
+        - deviceId
+      properties:
+        applicationId:
+          type: string
+          description: >-
+            Trimmed application identity. Empty string is the unspecified application; JSON null is
+            rejected.
+          maxLength: 255
+          default: ""
+        deviceId:
+          type: string
+          description: Trimmed device identity; cannot change when updating inventory.
+          minLength: 1
+          maxLength: 255
+        displayName:
+          type: string
+          description: Trimmed display name.
+          maxLength: 128
+          default: ""
+        site:
+          type: string
+          description: Trimmed site.
+          maxLength: 128
+          default: ""
+        owner:
+          type: string
+          description: Trimmed responsible person or team.
+          maxLength: 128
+          default: ""
+        notes:
+          type: string
+          description: Trimmed plain-text notes.
+          maxLength: 2000
+          default: ""
+        expectedIntervalSeconds:
+          type: integer
+          minimum: 10
+          maximum: 604800
+          default: 60
+        allowedMissedIntervals:
+          type: integer
+          minimum: 1
+          maximum: 20
+          default: 5
+        maintenance:
+          type: boolean
+          default: false
+          description: Pause expected reporting and suppress both current alert types.
+    InventoryConfiguration:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - displayName
+        - site
+        - owner
+        - notes
+        - expectedIntervalSeconds
+        - allowedMissedIntervals
+        - maintenance
+        - registeredAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+          maxLength: 128
+        site:
+          type: string
+          maxLength: 128
+        owner:
+          type: string
+          maxLength: 128
+        notes:
+          type: string
+          maxLength: 2000
+        expectedIntervalSeconds:
+          type: integer
+          minimum: 10
+          maximum: 604800
+        allowedMissedIntervals:
+          type: integer
+          minimum: 1
+          maximum: 20
+        maintenance:
+          type: boolean
+        registeredAt:
+          $ref: "#/components/schemas/Timestamp"
+        updatedAt:
+          $ref: "#/components/schemas/Timestamp"
+    FleetDevice:
+      type: object
+      additionalProperties: false
+      required:
+        - applicationId
+        - deviceId
+        - inventory
+        - lastReceivedAt
+        - lastSeen
+        - totalUplinks
+        - latestUplinkId
+        - latestDecodedPayload
+        - lastRssi
+        - lastSnr
+        - gatewayId
+        - key
+        - state
+        - onlineWindowSeconds
+        - overdueAt
+        - asOf
+      properties:
+        applicationId:
+          type:
+            - string
+            - "null"
+          maxLength: 255
+          description: Exact application identity. Null represents the unspecified application.
+        deviceId:
+          type: string
+          description: Exact device identity within its application.
+          minLength: 1
+          maxLength: 255
+        inventory:
+          description: Null for an observed identity without inventory metadata.
+          anyOf:
+            - $ref: "#/components/schemas/InventoryConfiguration"
+            - type: "null"
+        lastReceivedAt:
+          $ref: "#/components/schemas/NullableTimestamp"
+          description: Latest application receipt time; drives reporting status.
+        lastSeen:
+          $ref: "#/components/schemas/NullableTimestamp"
+          description: >-
+            TTN receive time for the latest application-received uplink, falling back to application
+            receipt time.
+        totalUplinks:
+          $ref: "#/components/schemas/Count"
+        latestUplinkId:
+          anyOf:
+            - $ref: "#/components/schemas/DecimalUplinkId"
+            - type: "null"
+        latestDecodedPayload:
+          description: >-
+            Complete decoded JSON, using the supported fallback decoder when available; null if
+            absent.
+        lastRssi:
+          $ref: "#/components/schemas/NullableNumber"
+          description: Latest selected RSSI in dBm.
+        lastSnr:
+          $ref: "#/components/schemas/NullableNumber"
+          description: Latest selected SNR in dB.
+        gatewayId:
+          type:
+            - string
+            - "null"
+        key:
+          $ref: "#/components/schemas/DeviceKey"
+        state:
+          $ref: "#/components/schemas/FleetState"
+        onlineWindowSeconds:
+          type: integer
+          minimum: 10
+          maximum: 12096000
+          description: >-
+            Current expected interval multiplied by allowed missed intervals, or 300 for an
+            unconfigured identity.
+        overdueAt:
+          $ref: "#/components/schemas/NullableTimestamp"
+          description: >-
+            Latest application receipt plus the effective window; registration plus that window for
+            never-seen inventory. Maintenance still preserves this evidence timestamp.
+        asOf:
+          $ref: "#/components/schemas/Timestamp"
+    FleetCounts:
+      type: object
+      additionalProperties: false
+      required:
+        - reporting
+        - overdue
+        - never_seen
+        - maintenance
+      properties:
+        reporting:
+          $ref: "#/components/schemas/Count"
+          maximum: 1000
+        overdue:
+          $ref: "#/components/schemas/Count"
+          maximum: 1000
+        never_seen:
+          $ref: "#/components/schemas/Count"
+          maximum: 1000
+        maintenance:
+          $ref: "#/components/schemas/Count"
+          maximum: 1000
+    FleetResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+        - asOf
+        - counts
+        - sites
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FleetDevice"
+          maxItems: 100
+        total:
+          $ref: "#/components/schemas/Count"
+          maximum: 1000
+        page:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        asOf:
+          $ref: "#/components/schemas/Timestamp"
+        counts:
+          $ref: "#/components/schemas/FleetCounts"
+          description: Counts after search and site filters, before the selected status filter and pagination.
+        sites:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
+          uniqueItems: true
+          maxItems: 1000
+    DeviceAlert:
+      type: object
+      additionalProperties: false
+      required:
+        - applicationId
+        - deviceId
+        - key
+        - type
+        - severity
+        - displayName
+        - site
+        - title
+        - detail
+        - uplinkId
+        - lastReceivedAt
+      properties:
+        applicationId:
+          type:
+            - string
+            - "null"
+          maxLength: 255
+          description: Exact application identity. Null represents the unspecified application.
+        deviceId:
+          type: string
+          description: Exact device identity within its application.
+          minLength: 1
+          maxLength: 255
+        key:
+          type: string
+          description: Device key plus a colon and the alert type.
+        type:
+          type: string
+          enum:
+            - overdue
+            - sensor
+        severity:
+          type: string
+          enum:
+            - warning
+            - error
+          description: Overdue conditions use warning; sensor conditions use error.
+        displayName:
+          type: string
+          description: Configured display name, or the device ID.
+        site:
+          type: string
+          description: Configured site, or an empty string.
+        title:
+          type: string
+        detail:
+          type: string
+          description: Reporting-window evidence or the names of explicitly invalid sensors.
+        uplinkId:
+          anyOf:
+            - $ref: "#/components/schemas/DecimalUplinkId"
+            - type: "null"
+        lastReceivedAt:
+          $ref: "#/components/schemas/NullableTimestamp"
+          description: Last application receipt, or null for a never-seen device.
+    AlertResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - pageSize
+        - asOf
+        - counts
+        - sites
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeviceAlert"
+          maxItems: 100
+        total:
+          $ref: "#/components/schemas/Count"
+          maximum: 2000
+        page:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        asOf:
+          $ref: "#/components/schemas/Timestamp"
+        counts:
+          type: object
+          additionalProperties: false
+          description: Counts after search and site filters, before the type filter and pagination.
+          required:
+            - overdue
+            - sensor
+          properties:
+            overdue:
+              $ref: "#/components/schemas/Count"
+              maximum: 1000
+            sensor:
+              $ref: "#/components/schemas/Count"
+              maximum: 1000
+        sites:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
+          uniqueItems: true
+          maxItems: 1000
+    GatewayKey:
+      oneOf:
+        - type: string
+          const: unknown
+        - type: string
+          minLength: 4
+          maxLength: 258
+          pattern: ^id:[\s\S]*\S[\s\S]*$
+      description: >-
+        The literal unknown represents missing gateway IDs. Otherwise id: is followed by the named
+        gateway ID (1–255 characters after trimming). URL-encode the full key as a path segment.
+    GatewayCounts:
+      type: object
+      additionalProperties: false
+      description: >-
+        Reception rows, distinct uplinks, and distinct application/device pairs inside the selected
+        traffic window.
+      required:
+        - receptionCount
+        - uplinkCount
+        - deviceCount
+      properties:
+        receptionCount:
+          $ref: "#/components/schemas/Count"
+        uplinkCount:
+          $ref: "#/components/schemas/Count"
+        deviceCount:
+          $ref: "#/components/schemas/Count"
+    GatewaySummary:
+      type: object
+      additionalProperties: false
+      description: >-
+        Counts and means use the 24-hour window. lastObservedAt uses all receptions before asOf,
+        preserving idle gateway identities.
+      required:
+        - key
+        - gatewayId
+        - lastObservedAt
+        - receptionCount
+        - uplinkCount
+        - deviceCount
+        - averageRssi
+        - averageSnr
+      properties:
+        key:
+          $ref: "#/components/schemas/GatewayKey"
+        gatewayId:
+          type:
+            - string
+            - "null"
+          maxLength: 255
+          description: >-
+            Null groups receptions whose gateway ID is missing. The named gateway "unknown" is a
+            separate identity.
+        lastObservedAt:
+          $ref: "#/components/schemas/Timestamp"
+          description: Most recent reception before asOf, including traffic older than the 24-hour window.
+        receptionCount:
+          $ref: "#/components/schemas/Count"
+        uplinkCount:
+          $ref: "#/components/schemas/Count"
+        deviceCount:
+          $ref: "#/components/schemas/Count"
+        averageRssi:
+          $ref: "#/components/schemas/NullableNumber"
+          description: >-
+            Mean RSSI in dBm over reception rows in the selected window; null when no RSSI is
+            available.
+        averageSnr:
+          $ref: "#/components/schemas/NullableNumber"
+          description: >-
+            Mean SNR in dB over reception rows in the selected window; null when no SNR is
+            available.
+    GatewayListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - asOf
+        - windowStart
+        - windowEnd
+        - items
+        - total
+        - page
+        - pageSize
+        - summary
+      properties:
+        asOf:
+          $ref: "#/components/schemas/Timestamp"
+        windowStart:
+          $ref: "#/components/schemas/Timestamp"
+          description: Inclusive start, exactly 24 hours before asOf.
+        windowEnd:
+          $ref: "#/components/schemas/Timestamp"
+          description: Exclusive end, equal to asOf.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GatewaySummary"
+          maxItems: 100
+        total:
+          $ref: "#/components/schemas/Count"
+        page:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        summary:
+          $ref: "#/components/schemas/GatewayCounts"
+          description: >-
+            Across all matching gateways, before pagination. Distinct counts deduplicate identities
+            across gateways.
+    GatewayHourlyActivity:
+      type: object
+      additionalProperties: false
+      required:
+        - hour
+        - receptionCount
+        - uplinkCount
+        - deviceCount
+        - averageRssi
+        - averageSnr
+      properties:
+        hour:
+          $ref: "#/components/schemas/Timestamp"
+          description: UTC hour start; boundary buckets can cover only the portion inside the selected window.
+        receptionCount:
+          $ref: "#/components/schemas/Count"
+        uplinkCount:
+          $ref: "#/components/schemas/Count"
+        deviceCount:
+          $ref: "#/components/schemas/Count"
+        averageRssi:
+          $ref: "#/components/schemas/NullableNumber"
+          description: >-
+            Mean RSSI in dBm over reception rows in the selected window; null when no RSSI is
+            available.
+        averageSnr:
+          $ref: "#/components/schemas/NullableNumber"
+          description: >-
+            Mean SNR in dB over reception rows in the selected window; null when no SNR is
+            available.
+    GatewayDevice:
+      type: object
+      additionalProperties: false
+      required:
+        - applicationId
+        - deviceId
+        - lastObservedAt
+        - receptionCount
+        - uplinkCount
+        - averageRssi
+        - averageSnr
+      properties:
+        applicationId:
+          type:
+            - string
+            - "null"
+          maxLength: 255
+          description: Exact application identity. Null represents the unspecified application.
+        deviceId:
+          type: string
+          description: Exact device identity within its application.
+          minLength: 1
+          maxLength: 255
+        lastObservedAt:
+          $ref: "#/components/schemas/Timestamp"
+        receptionCount:
+          $ref: "#/components/schemas/Count"
+        uplinkCount:
+          $ref: "#/components/schemas/Count"
+        averageRssi:
+          $ref: "#/components/schemas/NullableNumber"
+          description: >-
+            Mean RSSI in dBm over reception rows in the selected window; null when no RSSI is
+            available.
+        averageSnr:
+          $ref: "#/components/schemas/NullableNumber"
+          description: >-
+            Mean SNR in dB over reception rows in the selected window; null when no SNR is
+            available.
+    GatewayDetailResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - key
+        - gatewayId
+        - lastObservedAt
+        - receptionCount
+        - uplinkCount
+        - deviceCount
+        - averageRssi
+        - averageSnr
+        - asOf
+        - windowStart
+        - windowEnd
+        - hourly
+        - devices
+      properties:
+        key:
+          $ref: "#/components/schemas/GatewayKey"
+        gatewayId:
+          type:
+            - string
+            - "null"
+          maxLength: 255
+          description: >-
+            Null groups receptions whose gateway ID is missing. The named gateway "unknown" is a
+            separate identity.
+        lastObservedAt:
+          $ref: "#/components/schemas/Timestamp"
+          description: Most recent reception before asOf, including traffic older than the 24-hour window.
+        receptionCount:
+          $ref: "#/components/schemas/Count"
+        uplinkCount:
+          $ref: "#/components/schemas/Count"
+        deviceCount:
+          $ref: "#/components/schemas/Count"
+        averageRssi:
+          $ref: "#/components/schemas/NullableNumber"
+          description: >-
+            Mean RSSI in dBm over reception rows in the selected window; null when no RSSI is
+            available.
+        averageSnr:
+          $ref: "#/components/schemas/NullableNumber"
+          description: >-
+            Mean SNR in dB over reception rows in the selected window; null when no SNR is
+            available.
+        asOf:
+          $ref: "#/components/schemas/Timestamp"
+        windowStart:
+          $ref: "#/components/schemas/Timestamp"
+          description: Inclusive start, exactly 24 hours before asOf.
+        windowEnd:
+          $ref: "#/components/schemas/Timestamp"
+          description: Exclusive end, equal to asOf.
+        hourly:
+          type: array
+          items:
+            $ref: "#/components/schemas/GatewayHourlyActivity"
+          minItems: 24
+          maxItems: 25
+        devices:
+          type: object
+          additionalProperties: false
+          required:
+            - items
+            - total
+            - page
+            - pageSize
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/GatewayDevice"
+              maxItems: 100
+            total:
+              $ref: "#/components/schemas/Count"
+            page:
+              type: integer
+              minimum: 1
+              maximum: 10000
+            pageSize:
+              type: integer
+              minimum: 1
+              maximum: 100
+    ResearchDeviceTuple:
+      type: array
+      minItems: 2
+      maxItems: 2
+      prefixItems:
+        - type: string
+          maxLength: 255
+          description: Application ID; empty string selects unspecified application.
+        - type: string
+          minLength: 1
+          maxLength: 255
+          description: Exact device ID.
+      items: false
+      description: Both strings must be trimmed and contain no U+0000–U+001F or U+007F control characters.
+    ResearchMetricKey:
+      type: string
+      enum:
+        - bme280.temperature_c
+        - bme280.relative_humidity_percent
+        - bme280.pressure_hpa
+        - sht45.temperature_c
+        - sht45.relative_humidity_percent
+        - mcp9808.temperature_c
+        - gy906.ambient_temperature_c
+        - gy906.object_temperature_c
+        - solar_radiation.irradiance_w_m2
+        - wind.speed_m_s
+        - wind.speed_km_h
+        - ds3231.temperature_c
+        - mpu6050.temperature_c
+        - mpu6050.acceleration_g.x
+        - mpu6050.acceleration_g.y
+        - mpu6050.acceleration_g.z
+        - mpu6050.gyroscope_dps.x
+        - mpu6050.gyroscope_dps.y
+        - mpu6050.gyroscope_dps.z
+        - temperature
+        - humidity
+        - wind_speed
+        - solar_radiation
+        - surface_temperature
+        - globe_temperature
+        - pressure
+    ResearchSelection:
+      type: object
+      additionalProperties: false
+      description: Normalized submitted selection. The interval is half-open [since, until), at most 31 days.
+      required:
+        - devices
+        - metric
+        - since
+        - until
+      properties:
+        devices:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeviceIdentity"
+          minItems: 1
+          maxItems: 4
+          uniqueItems: true
+        metric:
+          $ref: "#/components/schemas/ResearchMetricKey"
+        since:
+          $ref: "#/components/schemas/Timestamp"
+        until:
+          $ref: "#/components/schemas/Timestamp"
+    ResearchStatistics:
+      type: object
+      additionalProperties: false
+      description: >-
+        Invalid and missing values do not contribute. Empty statistics have count 0 and null
+        min/mean/max.
+      required:
+        - count
+        - min
+        - mean
+        - max
+      properties:
+        count:
+          $ref: "#/components/schemas/Count"
+          description: >-
+            Usable numerical measurements, including values with unspecified validity. Explicit
+            invalidity is excluded; zero remains a value.
+        min:
+          $ref: "#/components/schemas/NullableNumber"
+        mean:
+          $ref: "#/components/schemas/NullableNumber"
+        max:
+          $ref: "#/components/schemas/NullableNumber"
+    ResearchValidity:
+      type: string
+      enum:
+        - valid
+        - validity_unspecified
+        - invalid
+        - missing
+      description: >-
+        valid: explicitly valid numerical value; validity_unspecified: numerical value without an
+        explicit validity decision; invalid: sensor explicitly failed, whether or not a number was
+        supplied; missing: no usable number and no explicit invalidity.
+    ResearchValidityCounts:
+      type: object
+      additionalProperties: false
+      required:
+        - valid
+        - validity_unspecified
+        - invalid
+        - missing
+      properties:
+        valid:
+          $ref: "#/components/schemas/Count"
+        validity_unspecified:
+          $ref: "#/components/schemas/Count"
+        invalid:
+          $ref: "#/components/schemas/Count"
+        missing:
+          $ref: "#/components/schemas/Count"
+    ResearchCoverage:
+      type: object
+      additionalProperties: false
+      description: Estimate using current registration and interval, not historical settings or maintenance.
+      required:
+        - since
+        - until
+        - expectedIntervalSeconds
+        - expectedSlots
+        - receivedSlots
+        - validSlots
+        - unspecifiedSlots
+        - receivedFraction
+        - validFraction
+      properties:
+        since:
+          $ref: "#/components/schemas/Timestamp"
+          description: >-
+            Coverage starts at the later of selection start and current registration time, clipped
+            to until when registration is later.
+        until:
+          $ref: "#/components/schemas/Timestamp"
+        expectedIntervalSeconds:
+          type: integer
+          minimum: 10
+          maximum: 604800
+        expectedSlots:
+          $ref: "#/components/schemas/Count"
+        receivedSlots:
+          $ref: "#/components/schemas/Count"
+          description: Distinct reporting slots containing any uplink.
+        validSlots:
+          $ref: "#/components/schemas/Count"
+          description: Distinct reporting slots with an explicitly valid selected measurement.
+        unspecifiedSlots:
+          $ref: "#/components/schemas/Count"
+          description: >-
+            Distinct slots with a numerical measurement whose validity is unspecified. This set can
+            overlap validSlots.
+        receivedFraction:
+          type:
+            - number
+            - "null"
+          minimum: 0
+          maximum: 1
+          description: receivedSlots / expectedSlots, or null when expectedSlots is zero.
+        validFraction:
+          type:
+            - number
+            - "null"
+          minimum: 0
+          maximum: 1
+          description: validSlots / expectedSlots, or null when expectedSlots is zero.
+    ResearchHourlyBucket:
+      type: object
+      additionalProperties: false
+      required:
+        - bucket
+        - receivedUplinks
+        - count
+        - min
+        - mean
+        - max
+      properties:
+        bucket:
+          $ref: "#/components/schemas/Timestamp"
+          description: UTC-aligned hour start.
+        receivedUplinks:
+          $ref: "#/components/schemas/Count"
+        count:
+          $ref: "#/components/schemas/Count"
+          description: >-
+            Usable numerical measurements, including values with unspecified validity. Explicit
+            invalidity is excluded; zero remains a value.
+        min:
+          $ref: "#/components/schemas/NullableNumber"
+        mean:
+          $ref: "#/components/schemas/NullableNumber"
+        max:
+          $ref: "#/components/schemas/NullableNumber"
+    ResearchDailyBucket:
+      type: object
+      additionalProperties: false
+      required:
+        - bucket
+        - receivedUplinks
+        - count
+        - min
+        - mean
+        - max
+      properties:
+        bucket:
+          type: string
+          format: date
+          description: UTC calendar day in YYYY-MM-DD form.
+        receivedUplinks:
+          $ref: "#/components/schemas/Count"
+        count:
+          $ref: "#/components/schemas/Count"
+          description: >-
+            Usable numerical measurements, including values with unspecified validity. Explicit
+            invalidity is excluded; zero remains a value.
+        min:
+          $ref: "#/components/schemas/NullableNumber"
+        mean:
+          $ref: "#/components/schemas/NullableNumber"
+        max:
+          $ref: "#/components/schemas/NullableNumber"
+    ResearchDeviceSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - applicationId
+        - deviceId
+        - displayName
+        - site
+        - expectedIntervalSeconds
+        - registeredAt
+        - key
+        - receivedUplinks
+        - statistics
+        - validity
+        - coverage
+        - hourly
+        - daily
+      properties:
+        applicationId:
+          type:
+            - string
+            - "null"
+          maxLength: 255
+          description: Exact application identity. Null represents the unspecified application.
+        deviceId:
+          type: string
+          description: Exact device identity within its application.
+          minLength: 1
+          maxLength: 255
+        displayName:
+          type: string
+          description: Configured display name, or an empty string.
+          maxLength: 128
+        site:
+          type: string
+          description: Current configured site, or an empty string.
+          maxLength: 128
+        expectedIntervalSeconds:
+          type:
+            - integer
+            - "null"
+          minimum: 10
+          maximum: 604800
+        registeredAt:
+          $ref: "#/components/schemas/NullableTimestamp"
+          description: Current inventory registration time, or null for an unconfigured identity.
+        key:
+          $ref: "#/components/schemas/DeviceKey"
+        receivedUplinks:
+          $ref: "#/components/schemas/Count"
+        statistics:
+          $ref: "#/components/schemas/ResearchStatistics"
+        validity:
+          $ref: "#/components/schemas/ResearchValidityCounts"
+        coverage:
+          description: Null when the device has no registered expected interval.
+          anyOf:
+            - $ref: "#/components/schemas/ResearchCoverage"
+            - type: "null"
+        hourly:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResearchHourlyBucket"
+          minItems: 1
+          maxItems: 745
+        daily:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResearchDailyBucket"
+          minItems: 1
+          maxItems: 32
+    ResearchMeasurement:
+      type: object
+      additionalProperties: false
+      required:
+        - applicationId
+        - deviceId
+        - uplinkId
+        - site
+        - receivedAt
+        - serverReceivedAt
+        - value
+        - validity
+      properties:
+        applicationId:
+          type:
+            - string
+            - "null"
+          maxLength: 255
+          description: Exact application identity. Null represents the unspecified application.
+        deviceId:
+          type: string
+          description: Exact device identity within its application.
+          minLength: 1
+          maxLength: 255
+        uplinkId:
+          $ref: "#/components/schemas/DecimalUplinkId"
+        site:
+          type: string
+        receivedAt:
+          $ref: "#/components/schemas/Timestamp"
+          description: >-
+            TTN receive timestamp, with application receipt fallback. Used for selection and UTC
+            buckets.
+        serverReceivedAt:
+          $ref: "#/components/schemas/Timestamp"
+          description: Application receipt timestamp, preserved independently from sensor/TTN time.
+        value:
+          $ref: "#/components/schemas/NullableNumber"
+          description: >-
+            Usable selected numerical value. Null for invalid or missing measurements; zero remains
+            zero.
+        validity:
+          $ref: "#/components/schemas/ResearchValidity"
+    ResearchResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - asOf
+        - selection
+        - metric
+        - sourceCount
+        - devices
+        - measurements
+      properties:
+        asOf:
+          $ref: "#/components/schemas/Timestamp"
+        selection:
+          $ref: "#/components/schemas/ResearchSelection"
+        metric:
+          type: object
+          additionalProperties: false
+          required:
+            - key
+            - label
+            - unit
+          properties:
+            key:
+              $ref: "#/components/schemas/ResearchMetricKey"
+            label:
+              type: string
+            unit:
+              type: string
+              description: Engineering unit for the selected measurement.
+        sourceCount:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        devices:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResearchDeviceSummary"
+          minItems: 1
+          maxItems: 4
+        measurements:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResearchMeasurement"
+          maxItems: 10000
+          description: >-
+            All selected source uplinks ordered by effective receive timestamp, then numeric uplink
+            ID. Includes invalid and missing measurements.
+    IngestionCounters:
+      type: object
+      additionalProperties: false
+      required:
+        - accepted
+        - duplicates
+        - invalid
+        - failures
+      properties:
+        accepted:
+          $ref: "#/components/schemas/Count"
+          description: Authenticated new deliveries whose uplink and reception writes succeeded.
+        duplicates:
+          $ref: "#/components/schemas/Count"
+          description: Authenticated duplicate deliveries whose idempotent storage operations succeeded.
+        invalid:
+          $ref: "#/components/schemas/Count"
+          description: Authenticated invalid payloads, including malformed JSON and oversized bodies.
+        failures:
+          $ref: "#/components/schemas/Count"
+          description: >-
+            Requests with an uplink, lookup, or reception persistence failure. Some uplink rows may
+            already be stored.
+    IngestionHealthHour:
+      type: object
+      additionalProperties: false
+      required:
+        - bucket
+        - observedFrom
+        - counts
+      properties:
+        bucket:
+          $ref: "#/components/schemas/Timestamp"
+          description: UTC hour start.
+        observedFrom:
+          $ref: "#/components/schemas/NullableTimestamp"
+          description: >-
+            Later of this bucket start and the earliest actual counter observation. Null before
+            observation or when counter reads are unavailable.
+        counts:
+          description: >-
+            Null before observation starts or when counter reads fail; zero means no recorded
+            outcomes after observation began, subject to best-effort limits.
+          anyOf:
+            - $ref: "#/components/schemas/IngestionCounters"
+            - type: "null"
+    IngestionHealthResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - asOf
+        - windowStart
+        - observationStartedAt
+        - observedFrom
+        - totals
+        - hours
+        - countersAvailable
+        - storageAvailable
+        - lastStoredUplinkAt
+        - database
+      properties:
+        asOf:
+          $ref: "#/components/schemas/Timestamp"
+        windowStart:
+          $ref: "#/components/schemas/Timestamp"
+          description: >-
+            Current UTC-hour start minus 23 hours. This is a fixed 24-bucket view, not an exact
+            rolling 24-hour window.
+        observationStartedAt:
+          $ref: "#/components/schemas/NullableTimestamp"
+          description: >-
+            Earliest actual observedAt across all stored counter rows up to asOf, independent of
+            visible buckets. Null when none exists or this read is unavailable.
+        observedFrom:
+          $ref: "#/components/schemas/NullableTimestamp"
+          description: >-
+            Later of observationStartedAt and windowStart; null when no observations exist or
+            counter reads are incomplete.
+        totals:
+          description: >-
+            Sum of observed hourly counts in this view. Null before observation begins or when the
+            counter reads are unavailable.
+          anyOf:
+            - $ref: "#/components/schemas/IngestionCounters"
+            - type: "null"
+        hours:
+          type: array
+          items:
+            $ref: "#/components/schemas/IngestionHealthHour"
+          minItems: 24
+          maxItems: 24
+          description: Ascending UTC hours from windowStart through the current partial hour.
+        countersAvailable:
+          type: boolean
+          description: >-
+            Both counter-row and first-observation reads succeeded. True with null totals means no
+            counter observations yet.
+        storageAvailable:
+          type: boolean
+          description: The independent last stored uplink read succeeded.
+        lastStoredUplinkAt:
+          $ref: "#/components/schemas/NullableTimestamp"
+          description: >-
+            Maximum application receipt timestamp up to asOf. Null when no uplink is stored or
+            storageAvailable is false.
+        database:
+          type: object
+          additionalProperties: false
+          required:
+            - ready
+            - checkedAt
+          properties:
+            ready:
+              type: boolean
+              description: >-
+                A lightweight select-1 readiness read succeeded. This is independent of the counter
+                and storage reads.
+            checkedAt:
+              $ref: "#/components/schemas/Timestamp"
+    Problem:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - instance
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          description: Problem category under /api/problems/.
+        title:
+          type: string
+          description: Human-readable error summary.
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+          description: Actionable explanation without credentials or database details.
+        instance:
+          type: string
+          format: uri-reference
+          description: Request pathname.

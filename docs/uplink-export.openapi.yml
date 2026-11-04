@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LoRaNOC Uplink Export API
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Authenticated, bounded exports of normalized LoRaWAN uplinks. This is an
     additive contract for the application's internal API. A future breaking
@@ -17,7 +17,14 @@ paths:
         Choose exactly one scope. Duration exports accept 1–2160 hours and fail
         with 422 instead of truncating when more than 10,000 rows match. Count
         exports return the latest 1–10,000 matching records. Results are ordered
-        chronologically and inherit optional device filters.
+        chronologically and inherit optional device and application filters.
+        A deviceId without applicationId retains its legacy behavior when
+        that device ID belongs to one application. If it belongs to multiple
+        applications, the request returns 409 instead of combining data.
+        Omit deviceId to export across devices, optionally within one
+        application. An empty applicationId selects the unspecified
+        application; an omitted applicationId applies no application filter
+        when deviceId is also omitted.
       security:
         - SessionCookie: []
       parameters:
@@ -47,7 +54,26 @@ paths:
             type: string
             minLength: 1
             maxLength: 255
-          description: Exact device ID filter.
+          description: Exact device ID filter. Supply applicationId when the ID belongs to multiple applications.
+        - name: applicationId
+          in: query
+          required: false
+          allowEmptyValue: true
+          schema:
+            type: string
+            maxLength: 255
+          description: |
+            Exact application filter, independently of deviceId. Send
+            applicationId= for the unspecified application. If deviceId
+            is supplied without this scope and exists in multiple
+            applications, the request returns 409.
+          examples:
+            named:
+              summary: A named application
+              value: uhi-monitor
+            unspecified:
+              summary: The unspecified application
+              value: ""
         - name: search
           in: query
           schema:
@@ -94,6 +120,8 @@ paths:
           $ref: "#/components/responses/InvalidQuery"
         "401":
           $ref: "#/components/responses/AuthenticationRequired"
+        "409":
+          $ref: "#/components/responses/AmbiguousDevice"
         "422":
           $ref: "#/components/responses/ExportTooLarge"
         "429":
@@ -165,6 +193,17 @@ components:
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
+    AmbiguousDevice:
+      description: The device ID belongs to multiple applications and applicationId was omitted.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: /api/problems/ambiguous-device
+            title: Device Selection Required
+            status: 409
+            detail: Multiple applications use this device ID. Select an application from Devices or supply applicationId.
+            instance: /api/uplink-exports
     ExportTooLarge:
       description: A duration matched more than 10,000 rows.
       content:

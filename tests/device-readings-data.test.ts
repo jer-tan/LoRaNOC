@@ -3,6 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const database = vi.hoisted(() => ({ select: vi.fn() }));
 vi.mock("@/db", () => ({ db: database }));
+vi.mock("@/lib/device-identity", async (original) => ({
+  ...await original<typeof import("@/lib/device-identity")>(),
+  resolveDeviceIdentity: async (deviceId: string, applicationId?: string) => ({ deviceId, applicationId: applicationId ?? "app-1" }),
+  getActivityPolicy: async () => ({ onlineWindowSeconds: 300, maintenance: false }),
+}));
 
 import { getDeviceReadings } from "@/lib/data/device-readings";
 import { sampleWeatherStationUplinkMessage } from "./fixtures/ttn";

@@ -1,10 +1,11 @@
 import "server-only";
 
-import { and, desc, eq, gte, lt, lte, sql } from "drizzle-orm";
+import { and, desc, gte, lt, lte, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { ttnUplinks } from "@/db/schema";
-import { DEVICE_ONLINE_WINDOW_MS, isDeviceOnline } from "@/lib/device-status";
+import { isDeviceOnline } from "@/lib/device-status";
+import { getActivityPolicy, identityFilter, resolveDeviceIdentity } from "@/lib/device-identity";
 import { resolveDecodedPayload } from "@/lib/ttn/decoder";
 
 const receivedTime = sql<Date>`coalesce(${ttnUplinks.receivedAt}, ${ttnUplinks.serverReceivedAt})`;
@@ -41,13 +42,16 @@ function serializeReading(row: ReadingRow) {
 
 export async function getDeviceReadings(input: {
   deviceId: string;
+  applicationId?: string;
   asOf: Date;
   since?: Date;
   until?: Date;
   beforeId?: bigint;
   limit: number;
 }) {
-  const deviceFilter = eq(ttnUplinks.deviceId, input.deviceId);
+  const identity = await resolveDeviceIdentity(input.deviceId, input.applicationId);
+  const policy = await getActivityPolicy(identity);
+  const deviceFilter = identityFilter(identity);
   const snapshotFilter = and(deviceFilter, lte(ttnUplinks.serverReceivedAt, input.asOf));
   const filters = [snapshotFilter];
   if (input.since) filters.push(gte(receivedTime, input.since));
@@ -78,9 +82,9 @@ export async function getDeviceReadings(input: {
     deviceId: input.deviceId,
     asOf: input.asOf.toISOString(),
     status: {
-      state: lastReceivedAt === null ? "unknown" : isDeviceOnline(lastReceivedAt, input.asOf.getTime()) ? "online" : "offline",
+      state: lastReceivedAt === null ? "unknown" : isDeviceOnline(lastReceivedAt, input.asOf.getTime(), policy.onlineWindowSeconds * 1000) ? "online" : "offline",
       lastReceivedAt,
-      onlineWindowSeconds: DEVICE_ONLINE_WINDOW_MS / 1000,
+      onlineWindowSeconds: policy.onlineWindowSeconds,
     },
     latest: latest ? serializeReading(latest) : null,
     history: {

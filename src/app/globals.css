@@ -104,6 +104,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .text-muted { color: var(--signal-muted); }
 .text-secondary { color: var(--signal-secondary); }
 
+
 .app-shell { min-height: 100vh; }
 .console-header {
   position: sticky; top: 0; z-index: 30;
@@ -568,4 +569,55 @@ select.control:disabled, .role-select:disabled { cursor: not-allowed; }
 }
 @media (prefers-color-scheme: dark) {
   .console-header .fcri-logo { filter: brightness(0) invert(1); }
+}
+
+/* Field operations share the compact register, inset controls, and semantic signal palette. */
+.ops-stack { display: grid; gap: 16px; }
+.ops-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.ops-grid > * { min-width: 0; }
+.ops-block { padding: 16px; }
+.ops-toolbar { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; padding: 16px; height: auto; min-height: 60px; }
+.ops-field { display: grid; gap: 6px; color: var(--signal-secondary); font-size: 12px; min-width: 0; }
+.ops-field .control { width: 100%; min-width: 0; }
+.ops-field textarea { height: auto; resize: vertical; font-family: inherit; padding: 10px; color: var(--signal-ink); }
+.ops-inline { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; font-size: 12px; }
+.ops-inline input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--packet-green); }
+.ops-notice, .ops-caption { margin: 0; padding: 12px 16px; color: var(--signal-muted); font-size: 12px; overflow-wrap: anywhere; }
+.ops-pager { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--trace-line); padding: 12px 16px; }
+.ops-pager > .section-meta { margin-right: auto; }
+.ops-table { min-width: 800px; }
+.ops-table tbody tr { cursor: default; }
+.ops-numeric { text-align: right !important; font-variant-numeric: tabular-nums; }
+.ops-evidence { max-width: 420px; white-space: normal; overflow-wrap: anywhere; }
+.ops-link { padding: 0; border: 0; background: transparent; color: var(--packet-green); cursor: pointer; font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.ops-link:hover { color: var(--signal-ink); }
+.ops-fault { color: var(--fault-red); border-color: color-mix(in srgb, var(--fault-red) 25%, transparent); background: color-mix(in srgb, var(--fault-red) 6%, var(--spectrum-panel)); }
+.ops-chart { display: block; max-width: 100%; }
+.ops-chart text { font-family: "IBM Plex Mono", monospace; }
+.ops-summary .compact { font-size: 13px; letter-spacing: 0; }
+.ops-dialog { width: min(480px, 100vw); max-width: 100vw; max-height: 100dvh; height: 100dvh; padding: 0; margin: 0 0 0 auto; border: 0; border-left: 1px solid var(--trace-line); background: var(--spectrum-panel); color: var(--signal-ink); box-shadow: var(--elevation-shadow); }
+.ops-dialog[open] { display: flex; flex-direction: column; }
+.ops-dialog::backdrop { background: var(--drawer-backdrop); }
+.ops-dialog h2, .ops-dialog p { margin: 0; }
+.ops-gateway-drawer { width: min(760px, 100vw); }
+
+@media (max-width: 700px) {
+  .ops-grid { grid-template-columns: minmax(0, 1fr); }
+  .ops-toolbar { padding: 12px; gap: 10px; }
+  .ops-toolbar > .ops-field { flex: 1 1 150px; }
+  .ops-summary .metric { min-height: 80px; padding: 14px; }
+  .ops-summary .metric-value { font-size: 19px; }
+  .ops-block { padding: 12px; }
+}
+
+/* A second navigation row keeps every operational view reachable at all widths. */
+.console-header-inner { flex-wrap: wrap; gap: 0 20px; padding-top: 10px; }
+.console-nav { display: flex; order: 3; flex-basis: 100%; min-width: 0; min-height: 44px; overflow-x: auto; gap: 4px; }
+.console-nav a { flex: none; min-height: 44px; white-space: nowrap; }
+.console-nav a[aria-current="page"] { border-bottom-color: var(--packet-green); color: var(--packet-green); }
+textarea:focus-visible { outline: 2px solid var(--packet-green); outline-offset: 2px; }
+@media (max-width: 680px) {
+  .console-header-inner { padding-top: 10px; }
+  .console-nav { display: flex; }
+  .console-nav a { padding: 0 10px; }
 }

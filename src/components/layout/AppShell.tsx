@@ -4,6 +4,7 @@ import { UserMenu } from "@/components/auth/UserMenu";
 import { FcriLockup } from "@/components/layout/FcriLockup";
 import type { AuthSession } from "@/lib/auth";
 import { isAdminRole } from "@/lib/roles";
+import { PrimaryNavigation } from "@/components/layout/PrimaryNavigation";
 
 export function AppShell({ session, children }: { session: AuthSession; children: React.ReactNode }) {
   return (
@@ -24,12 +25,7 @@ export function AppShell({ session, children }: { session: AuthSession; children
               </span>
             </span>
           </Link>
-          <nav className="console-nav" aria-label="Primary navigation">
-            <Link href="/">Uplinks</Link>
-            <Link href="/devices">Devices</Link>
-            <Link href="/api-docs">API docs</Link>
-            {isAdminRole(session.user.role) ? <Link href="/accounts">Accounts</Link> : null}
-          </nav>
+          <PrimaryNavigation canManage={isAdminRole(session.user.role)} />
           <div className="header-spacer" />
           <UserMenu name={session.user.name || "Operator"} email={session.user.email} canManageAccounts={isAdminRole(session.user.role)} />
         </div>

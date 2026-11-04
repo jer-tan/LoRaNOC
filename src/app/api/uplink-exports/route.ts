@@ -2,6 +2,7 @@ import { exportUplinks } from "@/lib/data/telemetry";
 import { requireApiSession } from "@/lib/require-session";
 import { uplinkExportQuerySchema } from "@/lib/ttn/validation";
 import { MAX_UPLINK_EXPORT_ROWS } from "@/lib/uplink-export";
+import { OperationsError } from "@/lib/operations-error";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +59,7 @@ export async function GET(request: Request) {
   try {
     const result = await exportUplinks({
       deviceId: query.deviceId,
+      applicationId: query.applicationId,
       search: query.search,
       since,
       maxRows,
@@ -83,7 +85,8 @@ export async function GET(request: Request) {
         "X-Export-Record-Count": result.items.length.toString(),
       },
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof OperationsError) return problem(request, { status: error.status, type: error.code, title: "Device Selection Required", detail: error.message });
     return problem(request, {
       status: 500,
       type: "export-failed",

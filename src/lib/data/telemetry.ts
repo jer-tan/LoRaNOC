@@ -4,7 +4,6 @@ import {
   and,
   asc,
   count,
-  countDistinct,
   desc,
   eq,
   gt,
@@ -20,6 +19,7 @@ import {
 import { db } from "@/db";
 import { ttnGatewayReceptions, ttnUplinks } from "@/db/schema";
 import { resolveDecodedPayload } from "@/lib/ttn/decoder";
+import { getActivityPolicy, identityFilter, resolveDeviceIdentity } from "@/lib/device-identity";
 import type {
   DeviceDetail,
   DeviceSummary,
@@ -103,13 +103,15 @@ const listSelection = {
 
 export async function listUplinks(input: {
   deviceId?: string;
+  applicationId?: string;
   search?: string;
   limit: number;
   afterId?: bigint;
   beforeId?: bigint;
 }): Promise<UplinkListResponse> {
   const filters = [];
-  if (input.deviceId) filters.push(eq(ttnUplinks.deviceId, input.deviceId));
+  if (input.deviceId) filters.push(identityFilter(await resolveDeviceIdentity(input.deviceId, input.applicationId))!);
+  else if (input.applicationId !== undefined) filters.push(input.applicationId ? eq(ttnUplinks.applicationId, input.applicationId) : isNull(ttnUplinks.applicationId));
   if (input.search) filters.push(ilike(ttnUplinks.deviceId, `%${input.search}%`));
   if (input.afterId) filters.push(gt(ttnUplinks.id, input.afterId));
   if (input.beforeId) filters.push(lt(ttnUplinks.id, input.beforeId));
@@ -143,13 +145,15 @@ export async function listUplinks(input: {
 
 export async function exportUplinks(input: {
   deviceId?: string;
+  applicationId?: string;
   search?: string;
   since?: Date;
   maxRows: number;
   rejectOverflow: boolean;
 }) {
   const filters = [];
-  if (input.deviceId) filters.push(eq(ttnUplinks.deviceId, input.deviceId));
+  if (input.deviceId) filters.push(identityFilter(await resolveDeviceIdentity(input.deviceId, input.applicationId))!);
+  else if (input.applicationId !== undefined) filters.push(input.applicationId ? eq(ttnUplinks.applicationId, input.applicationId) : isNull(ttnUplinks.applicationId));
   if (input.search) filters.push(ilike(ttnUplinks.deviceId, `%${input.search}%`));
   if (input.since) {
     filters.push(or(
@@ -226,7 +230,7 @@ export async function listDevices(search = ""): Promise<DeviceSummary[]> {
     })
     .from(ttnUplinks)
     .where(search ? ilike(ttnUplinks.deviceId, `%${search}%`) : undefined)
-    .groupBy(ttnUplinks.deviceId)
+    .groupBy(ttnUplinks.applicationId, ttnUplinks.deviceId)
     .orderBy(desc(max(ttnUplinks.id)))
     .limit(1000);
 
@@ -241,13 +245,16 @@ export async function listDevices(search = ""): Promise<DeviceSummary[]> {
   }));
 }
 
-export async function getDeviceDetail(deviceId: string): Promise<DeviceDetail | null> {
+export async function getDeviceDetail(deviceId: string, applicationId?: string): Promise<DeviceDetail | null> {
+  const identity = await resolveDeviceIdentity(deviceId, applicationId);
+  const filter = identityFilter(identity);
+  const policy = await getActivityPolicy(identity);
   const [[latest], [aggregate]] = await Promise.all([
     db
       .select()
       .from(ttnUplinks)
-      .where(eq(ttnUplinks.deviceId, deviceId))
-      .orderBy(desc(ttnUplinks.id))
+      .where(filter)
+      .orderBy(desc(ttnUplinks.serverReceivedAt), desc(ttnUplinks.id))
       .limit(1),
     db
       .select({
@@ -255,7 +262,7 @@ export async function getDeviceDetail(deviceId: string): Promise<DeviceDetail | 
         statusCheckedAt: sql<Date>`now()`,
       })
       .from(ttnUplinks)
-      .where(eq(ttnUplinks.deviceId, deviceId)),
+      .where(filter),
   ]);
 
   if (!latest) return null;
@@ -266,7 +273,7 @@ export async function getDeviceDetail(deviceId: string): Promise<DeviceDetail | 
     })
     .from(ttnGatewayReceptions)
     .innerJoin(ttnUplinks, eq(ttnGatewayReceptions.uplinkId, ttnUplinks.id))
-    .where(eq(ttnUplinks.deviceId, deviceId))
+    .where(filter)
     .orderBy(ttnGatewayReceptions.gatewayId, desc(ttnGatewayReceptions.id))
     .as("latest_device_gateway_receptions");
 
@@ -285,7 +292,7 @@ export async function getDeviceDetail(deviceId: string): Promise<DeviceDetail | 
         uplinkCount: count(ttnUplinks.id),
       })
       .from(ttnUplinks)
-      .where(eq(ttnUplinks.deviceId, deviceId))
+      .where(filter)
       .groupBy(ttnUplinks.spreadingFactor, ttnUplinks.bandwidth, ttnUplinks.frequency),
   ]);
 
@@ -325,6 +332,8 @@ export async function getDeviceDetail(deviceId: string): Promise<DeviceDetail | 
     lastSeen: toIso(latest.receivedAt ?? latest.serverReceivedAt)!,
     lastRequestAt: latest.serverReceivedAt.toISOString(),
     statusCheckedAt: toIso(aggregate?.statusCheckedAt)!,
+    onlineWindowSeconds: policy.onlineWindowSeconds,
+    maintenance: policy.maintenance,
     totalUplinks: toNumber(aggregate?.totalUplinks),
     lastRssi: latest.rssi,
     lastSnr: latest.snr,
@@ -352,7 +361,7 @@ export async function getStats(): Promise<StatsResponse> {
     db
       .select({
         totalUplinks: count(ttnUplinks.id),
-        deviceCount: countDistinct(ttnUplinks.deviceId),
+        deviceCount: sql<number>`count(distinct (coalesce(${ttnUplinks.applicationId}, ''), ${ttnUplinks.deviceId}))`,
         lastUplinkAt: max(sql<Date>`coalesce(${ttnUplinks.receivedAt}, ${ttnUplinks.serverReceivedAt})`),
       })
       .from(ttnUplinks),

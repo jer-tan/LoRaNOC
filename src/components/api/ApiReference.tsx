@@ -18,6 +18,7 @@ const initialRequest: DeviceReadingsRequest = {
 };
 
 const parameters = [
+  { name: "applicationId", type: "string", description: "Exact application scope. An empty value selects the unspecified application. If omitted, a device ID shared by applications returns 409." },
   { name: "at", type: "timestamp", description: "Snapshot time. Defaults to now; must not be in the future." },
   { name: "since", type: "timestamp", description: "Inclusive start of the history range." },
   { name: "until", type: "timestamp", description: "Inclusive end of the history range. Must be on or after since." },
@@ -38,6 +39,10 @@ const responseExample = JSON.stringify({
   latest: exampleReading,
   history: { items: [exampleReading], hasMore: false, nextBeforeId: null },
 }, null, 2);
+
+function deviceSelection(device: Pick<DeviceSummary, "applicationId" | "deviceId">) {
+  return JSON.stringify([device.applicationId ?? "", device.deviceId]);
+}
 
 export function ApiReference({ baseUrl }: { baseUrl: string }) {
   const [request, setRequest] = useState(initialRequest);
@@ -86,6 +91,12 @@ printf '\\n'`;
 
   function update(field: keyof DeviceReadingsRequest, value: string) {
     setRequest((current) => ({ ...current, [field]: value }));
+    setCopyMessage("");
+  }
+
+  function selectDevice(value: string) {
+    const device = devices.find((candidate) => deviceSelection(candidate) === value);
+    setRequest((current) => ({ ...current, deviceId: device?.deviceId ?? "", applicationId: device ? device.applicationId ?? "" : undefined }));
     setCopyMessage("");
   }
 
@@ -139,18 +150,18 @@ printf '\\n'`;
 
             <form onSubmit={sendRequest} className="api-request-form">
               <div className="api-section-heading">
-                <div><h3>Build a request</h3><p>Select a device to test this endpoint with your current session.</p></div>
+                <div><h3>Build a request</h3><p>Select a device and application to test this endpoint with your current session.</p></div>
                 <span className="api-session-label"><span className="status-dot" /> Uses your session</span>
               </div>
 
               <div className="api-fields">
                 <div className="api-field">
                   <label htmlFor="api-device-id">Device ID <span>Required</span></label>
-                  <select id="api-device-id" className="control mono" value={request.deviceId} onChange={(event) => update("deviceId", event.target.value)} required disabled={devicesLoading || Boolean(devicesError) || devices.length === 0} aria-describedby="api-device-help">
+                  <select id="api-device-id" className="control mono" value={deviceId ? deviceSelection({ deviceId: request.deviceId, applicationId: request.applicationId ?? null }) : ""} onChange={(event) => selectDevice(event.target.value)} required disabled={devicesLoading || Boolean(devicesError) || devices.length === 0} aria-describedby="api-device-help">
                     <option value="">{devicesLoading ? "Loading devices…" : devices.length ? "Select a device" : "No devices found"}</option>
-                    {devices.map((device) => <option key={device.deviceId} value={device.deviceId}>{device.deviceId}</option>)}
+                    {devices.map((device) => <option key={deviceSelection(device)} value={deviceSelection(device)}>{device.deviceId} · {device.applicationId || "Unspecified application"}</option>)}
                   </select>
-                  <small id="api-device-help">{devicesError ? <>{devicesError} <button className="api-inline-link" type="button" onClick={() => { setDevicesLoading(true); setDevicesError(""); setDeviceRefresh((value) => value + 1); }}>Retry</button></> : <>Choose a device from <Link href="/devices">Devices</Link>.</>}</small>
+                  <small id="api-device-help">{devicesError ? <>{devicesError} <button className="api-inline-link" type="button" onClick={() => { setDevicesLoading(true); setDevicesError(""); setDeviceRefresh((value) => value + 1); }}>Retry</button></> : <>Choose an application-scoped identity from <Link href="/devices">Devices</Link>.</>}</small>
                 </div>
                 <div className="api-field">
                   <label htmlFor="api-limit">History limit</label>
@@ -223,6 +234,12 @@ printf '\\n'`;
         <aside className="api-docs-aside" aria-label="API usage guide">
           <ApiKeyManagement />
 
+          <section className="panel api-guide-section" aria-labelledby="operations-api-title">
+            <h2 id="operations-api-title">Field operations APIs</h2>
+            <p>Inventory, current alerts, gateway traffic, comparisons, and ingestion health use your signed-in session.</p>
+            <a className="button" href="/api/openapi/field-operations" download><ArrowDownToLine size={14} aria-hidden="true" /> Field operations OpenAPI</a>
+          </section>
+
           <section className="panel api-guide-section" aria-labelledby="curl-title">
             <div className="field-label">02 / Request</div>
             <div className="api-guide-heading"><h2 id="curl-title">Use curl</h2><button className="button api-copy" type="button" onClick={copyRequest} disabled={!validDeviceId} aria-label="Copy curl request">{copyMessage === "Request copied" ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />} Copy</button></div>
@@ -240,10 +257,11 @@ printf '\\n'`;
             <div className="field-label">03 / Interpret</div>
             <h2 id="interpret-title">Read the result</h2>
             <ul className="api-guide-list">
-              <li><code>status.state</code> is online when an uplink arrived less than five minutes before <code>asOf</code>; otherwise it is offline. It is unknown before the first uplink.</li>
+              <li><code>status.state</code> is online when an uplink arrived less than <code>status.onlineWindowSeconds</code> seconds before <code>asOf</code>; otherwise it is offline. It is unknown before the first uplink.</li>
+              <li><code>status.onlineWindowSeconds</code> uses the currently registered expected interval × allowed missed intervals, or 300 seconds for an unconfigured device. The current configuration also applies to historical snapshots.</li>
               <li><code>latest.decodedPayload</code> contains available sensor values and validity flags. It can be null.</li>
               <li><code>history.items</code> contains readings in descending uplink ID order.</li>
-              <li>When <code>history.hasMore</code> is true, pass <code>nextBeforeId</code> as <code>beforeId</code>, use the first <code>asOf</code> as <code>at</code>, and keep the same date filters.</li>
+              <li>When <code>history.hasMore</code> is true, pass <code>nextBeforeId</code> as <code>beforeId</code>, use the first <code>asOf</code> as <code>at</code>, and keep the same application scope and date filters.</li>
             </ul>
             <p>Connectivity is inferred from received uplinks; it is not a stored status log. Concurrent commits or deletions can change later pages.</p>
             <details className="api-details">
@@ -258,7 +276,8 @@ printf '\\n'`;
             <dl className="api-status-list">
               <div><dt>400</dt><dd>Invalid device ID or query parameters.</dd></div>
               <div><dt>401</dt><dd>Sign in again; the session is missing or expired.</dd></div>
-              <div><dt>404</dt><dd>No uplinks exist for that device ID.</dd></div>
+              <div><dt>404</dt><dd>No uplinks exist for that device and application.</dd></div>
+              <div><dt>409</dt><dd>The device ID belongs to multiple applications. Supply <code>applicationId</code>; use an empty value for the unspecified application.</dd></div>
               <div><dt>500</dt><dd>Readings could not be loaded; try again later.</dd></div>
             </dl>
             <p>Errors use <code>application/problem+json</code>.</p>

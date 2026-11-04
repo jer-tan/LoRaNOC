@@ -1,5 +1,6 @@
 export interface DeviceReadingsRequest {
   deviceId: string;
+  applicationId?: string;
   at: string;
   since: string;
   until: string;
@@ -21,6 +22,7 @@ export function buildDeviceReadingsPath(input: DeviceReadingsRequest) {
   const encodedId = id ? encodeURIComponent(id).replace(/[!'()*]/g, (character) =>
     `%${character.charCodeAt(0).toString(16).toUpperCase()}`) : "{deviceId}";
   const query = new URLSearchParams();
+  if (input.applicationId !== undefined) query.set("applicationId", input.applicationId.trim());
   for (const key of ["at", "since", "until", "beforeId", "limit"] as const) {
     const value = input[key].trim();
     if (value) query.set(key, value);

@@ -11,8 +11,9 @@ import { UplinkExportDialog } from "@/components/dashboard/UplinkExportDialog";
 import { useDeviceActivityReporter } from "@/components/devices/DeviceActivityStatus";
 import type { DeviceSummary, StatsResponse, UplinkListItem, UplinkListResponse } from "@/lib/api-types";
 import { isExpiredSessionResponse } from "@/lib/client-session";
+import { deviceKey } from "@/lib/fleet";
 
-type Filters = { deviceId: string; search: string };
+type Filters = { deviceId: string; search: string; applicationId?: string };
 
 function highestId(items: UplinkListItem[]) {
   return items.reduce((highest, item) => (BigInt(item.id) > BigInt(highest) ? item.id : highest), "0");
@@ -43,7 +44,7 @@ export function LiveUplinkFeed({
 }) {
   const [items, setItems] = useState(initial.items);
   const [stats, setStats] = useState(initialStats);
-  const [filters, setFilters] = useState<Filters>({ deviceId: lockedDevice ?? initialFilter.deviceId, search: lockedDevice ? "" : initialFilter.search });
+  const [filters, setFilters] = useState<Filters>({ deviceId: lockedDevice ?? initialFilter.deviceId, applicationId: initialFilter.applicationId, search: lockedDevice ? "" : initialFilter.search });
   const [paused, setPaused] = useState(false);
   const [newIds, setNewIds] = useState<Set<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -82,6 +83,7 @@ export function LiveUplinkFeed({
   const query = useCallback((active: Filters, extra: Record<string, string> = {}) => {
     const params = new URLSearchParams({ limit: "50", ...extra });
     if (active.deviceId) params.set("deviceId", active.deviceId);
+    if (active.applicationId !== undefined) params.set("applicationId", active.applicationId);
     if (active.search) params.set("search", active.search);
     return params;
   }, []);
@@ -113,6 +115,8 @@ export function LiveUplinkFeed({
     const url = new URL(window.location.href);
     if (next.deviceId) url.searchParams.set("device", next.deviceId);
     else url.searchParams.delete("device");
+    if (next.applicationId !== undefined) url.searchParams.set("applicationId", next.applicationId);
+    else url.searchParams.delete("applicationId");
     if (next.search) url.searchParams.set("q", next.search);
     else url.searchParams.delete("q");
     window.history.replaceState(null, "", `${url.pathname}${url.search}`);
@@ -205,9 +209,12 @@ export function LiveUplinkFeed({
             <>
               <div className="field-group">
                 <label className="field-label" htmlFor="device-filter">Device</label>
-                <select className="control mono" id="device-filter" value={filters.deviceId} onChange={(event) => updateFilters({ ...filtersRef.current, deviceId: event.target.value })}>
+                <select className="control mono" id="device-filter" value={filters.deviceId ? deviceKey({ deviceId: filters.deviceId, applicationId: filters.applicationId ?? devices.find((device) => device.deviceId === filters.deviceId)?.applicationId ?? null }) : ""} onChange={(event) => {
+                  const identity = event.target.value ? JSON.parse(event.target.value) as [string, string] : null;
+                  updateFilters({ ...filtersRef.current, deviceId: identity?.[1] ?? "", applicationId: identity?.[0] });
+                }}>
                   <option value="">All Devices</option>
-                  {devices.map((device) => <option key={device.deviceId} value={device.deviceId}>{device.deviceId}</option>)}
+                  {devices.map((device) => <option key={deviceKey(device)} value={deviceKey(device)}>{device.deviceId} · {device.applicationId || "Unspecified application"}</option>)}
                 </select>
               </div>
               <div className="field-group">

@@ -53,6 +53,7 @@ export type ValidatedTTNUplink = z.infer<typeof ttnUplinkSchema>;
 export const uplinkListQuerySchema = z
   .object({
     deviceId: z.string().trim().min(1).max(255).optional(),
+    applicationId: z.string().trim().max(255).optional(),
     search: z.string().trim().max(255).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(50),
     afterId: z.string().regex(/^\d+$/).transform(BigInt).optional(),
@@ -64,6 +65,7 @@ export const uplinkListQuerySchema = z
 
 const uplinkExportFilters = {
   deviceId: z.string().trim().min(1).max(255).optional(),
+  applicationId: z.string().trim().max(255).optional(),
   search: z.string().trim().max(255).optional(),
 };
 

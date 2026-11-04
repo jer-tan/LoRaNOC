@@ -71,6 +71,8 @@ export interface DeviceDetail extends DeviceSummary {
   devEui: string | null;
   lastRequestAt: string;
   statusCheckedAt: string;
+  onlineWindowSeconds?: number;
+  maintenance?: boolean;
   latestDecodedPayload: unknown;
   latestUplinkId: string;
   recentGatewayReceptions: GatewayReceptionResponse[];

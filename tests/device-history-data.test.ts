@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const database = vi.hoisted(() => ({ select: vi.fn() }));
 vi.mock("@/db", () => ({ db: database }));
+vi.mock("@/lib/device-identity", async (original) => ({
+  ...await original<typeof import("@/lib/device-identity")>(),
+  resolveDeviceIdentity: async (deviceId: string, applicationId?: string) => ({ deviceId, applicationId: applicationId ?? "app-1" }),
+}));
 
 import { getDeviceHistory } from "@/lib/data/device-history";
 import { HISTORY_PAGE_SIZE } from "@/lib/sensor-history";

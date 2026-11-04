@@ -37,6 +37,24 @@ There is no in-memory event bus or long-lived process state. Closing the dashboa
 - Zod validation and Lucide icons
 - pnpm and Vercel
 
+## Field operations and research
+
+The authenticated navigation includes **Devices**, **Alerts**, **Gateways**, **Research**, and **Ingestion health**.
+
+- **Devices** combines discovered nodes with optional inventory metadata. Administrators can register a node before deployment and edit its name, site, responsible person, notes, reporting interval, allowed missed intervals, and maintenance state. The effective reporting window is the interval multiplied by the allowed missed intervals. Unconfigured nodes retain the 300-second default. Never-seen nodes wait one reporting window after registration before raising an alert. Maintenance pauses expected reporting and alerts.
+- **Alerts** shows current overdue reporting and explicitly invalid sensors in the latest uplink, with links to device/uplink evidence. Checks run when the page/API is requested and every 30 seconds while the page is visible. Healthy observations automatically remove the related current issue. This is a current-conditions page; it does not provide unattended checks, notifications, or incident history. Failed refreshes mark the retained snapshot as stale.
+- **Gateways** shows a trailing 24-hour reception window, distinct uplinks, distinct application/device identities, average signal measurements, hourly activity, and paginated device evidence. Previously observed gateways remain listed during quiet periods. A missing gateway ID is an explicit unknown category. Traffic silence does not establish gateway power/connectivity state.
+- **Research** compares up to four devices using the same measurement, engineering unit, and time range. Hourly graphs share their scales, daily summaries use UTC, and silence/invalid values leave gaps. Explicitly invalid values are excluded from numerical summaries; values without supplied validity remain usable and are counted separately. Estimated coverage counts occupied reporting slots using the currently registered interval, beginning no earlier than registration. CSV preserves identities, timestamps, units, and validity, and neutralizes spreadsheet formulas in text fields.
+- **Ingestion health** separates stored telemetry freshness from best-effort webhook request counters. Its window contains the current UTC hour plus the preceding 23 hourly buckets, with the current and first observed hour identified as partial. Hours before instrumentation began are unobserved, rather than measured zero. Metrics failures do not change a successful ingestion response; a database outage may also prevent recording its failure counter. This diagnostic page does not replace an external availability monitor.
+
+Fleet evaluation and research device choices support up to 1,000 combined registered/observed identities. Larger snapshots fail explicitly instead of returning partial status or alert counts. Research allows at most 31 days and 10,000 combined source uplinks; oversized selections return `422` and require a smaller selection. Comparison data refreshes on submission; CSV uses the submitted selection. Neither historical reporting intervals nor historical maintenance periods are inferred.
+
+Device identity is the pair `(applicationId, deviceId)`. Device-specific telemetry APIs accept optional `applicationId`; an explicit empty value selects records whose application is unspecified. Omitting scope works for a device name belonging to one application. A repeated name across applications returns `409` and requires a selection. The device feed, history, exports, and in-app request builder preserve scope.
+
+Apply migration `0005_field_operations` with `pnpm db:migrate` before running the new features. It adds inventory metadata, hourly counters, and an application/device lookup index. The index build can block telemetry writes while it runs, so schedule it appropriately on an active deployment. No additional environment variables or external services are required.
+
+All new operational APIs require a Better Auth session; device API keys retain their existing device discovery/readings scope. Inventory mutations additionally require administrator access and a same-origin browser request. Download the [field operations OpenAPI contract](docs/field-operations.openapi.yml) through `/api/openapi/field-operations` while signed in, or read the checked-in contract for schemas and examples.
+
 ## Prerequisites
 
 - Node.js 20.19 or newer
@@ -109,6 +127,8 @@ The checked-in schema includes:
 - Better Auth's officially generated `user`, `session`, `account`, `verification`, `apikey`, and `rate_limit` tables. The admin plugin adds the official role, ban-state, and impersonation fields.
 - `ttn_uplinks`, including normalized fields, the dedupe key, decoded JSON, and mandatory full `raw_payload` JSONB.
 - `ttn_gateway_receptions`, including every `rx_metadata[]` item and its untouched metadata JSON.
+- `device_inventory`, with optional metadata and reporting expectations keyed by application and device.
+- `ttn_ingestion_hourly`, with best-effort request outcome counters and their actual observation start.
 
 When Better Auth is upgraded or schema-affecting auth options change, regenerate its schema and then generate a Drizzle migration:
 
@@ -217,6 +237,11 @@ If any telemetry request returns `401`, polling stops and the browser returns to
 | `GET /api/devices/[deviceId]/history` | Better Auth session required; unified sensor history across LoRaWAN sessions |
 | `GET /api/devices/[deviceId]/readings` | Better Auth session or device API key required; latest and historical status and decoded readings |
 | `GET /api/stats` | Better Auth session required |
+| `GET /api/fleet`, `GET /api/alerts` | Better Auth session required; bounded fleet status and current issues |
+| `POST /api/fleet`, `PATCH /api/fleet/[id]` | Same-origin Better Auth administrator required |
+| `GET /api/gateways`, `GET /api/gateways/[gatewayId]` | Better Auth session required; paginated reception evidence |
+| `GET /api/research`, `GET /api/research/export` | Better Auth session required; bounded comparison and CSV |
+| `GET /api/ingestion-health`, `GET /api/openapi/field-operations` | Better Auth session required |
 | `GET`, `POST`, `PATCH`, `DELETE /api/admin/users` | Better Auth administrator required |
 | `/`, `/devices`, `/devices/*` | Server-validated Better Auth session required |
 | `/accounts` | Server-validated Better Auth administrator required |
@@ -264,7 +289,7 @@ The parameters are:
 - `limit` — history page size, 1–100; defaults to 50.
 - `beforeId` — positive uplink ID cursor returned by a previous page. IDs are decimal strings; pass them without converting to JavaScript numbers.
 
-The response's `asOf` anchors the snapshot. `status.state` is `online` when the application received an uplink less than 300 seconds before `asOf`, `offline` otherwise, or `unknown` when the device has no reading by that time. This is inferred from received uplinks, not a stored connectivity log or proof that the device was powered on. `latest` is the most recent uplink received by `asOf`, regardless of the history date filters and cursor. It is `null` for an `unknown` snapshot. A device with no stored uplinks returns `404`.
+The response's `asOf` anchors the snapshot. `status.state` is `online` when the application received an uplink less than `status.onlineWindowSeconds` before `asOf`, `offline` otherwise, or `unknown` when the device has no reading by that time. The window uses the registered interval multiplied by allowed missed intervals, with a 300-second default for unconfigured devices. This is inferred from received uplinks, not a stored connectivity log or proof that the device was powered on. `latest` is the most recent uplink received by `asOf`, regardless of the history date filters and cursor. It is `null` for an `unknown` snapshot. A device with no stored uplinks returns `404`.
 
 `history.items` includes uplinks across all LoRaWAN sessions, ordered by descending uplink ID; receive timestamps can be out of order. Each item's `decodedPayload` preserves the full available decoded JSON, including sensor validity and other status fields; it can be `null` when the payload cannot be decoded. For FPort 10 weather-station records with no stored decoded payload, the version 3–5 fallback decoder is applied. The application receive timestamp is available as `serverReceivedAt`, and `receivedAt` is TTN's timestamp with the same fallback used by the filters.
 
@@ -296,6 +321,7 @@ Account deletion is permanent and cascades to that user's Better Auth sessions a
 `GET /api/uplinks` accepts:
 
 - `deviceId` — exact device filter
+- `applicationId` — application scope; an explicit empty value selects unspecified applications
 - `search` — device-ID substring, combined with `deviceId`
 - `limit` — 1–100, default 50
 - `afterId` — incremental forward cursor

@@ -5,6 +5,7 @@ vi.mock("@/lib/device-api-auth", () => ({ requireDeviceRead: mocks.requireDevice
 vi.mock("@/lib/data/device-readings", () => ({ getDeviceReadings: mocks.getDeviceReadings }));
 
 import { GET } from "@/app/api/devices/[deviceId]/readings/route";
+import { OperationsError } from "@/lib/operations-error";
 
 function request(query = "", deviceId = "node-1") {
   return GET(new Request(`http://localhost/api/devices/node-1/readings${query}`), {
@@ -40,6 +41,16 @@ describe("device readings API", () => {
     expect(mocks.getDeviceReadings).toHaveBeenCalledWith({
       deviceId: "node-1", asOf: new Date("2026-09-12T12:00:00Z"), limit: 50,
     });
+  });
+
+  it("carries explicit application scope and explains an ambiguous device ID", async () => {
+    mocks.getDeviceReadings.mockResolvedValueOnce({});
+    expect((await request("?applicationId=other")).status).toBe(200);
+    expect(mocks.getDeviceReadings).toHaveBeenCalledWith(expect.objectContaining({ applicationId: "other" }));
+    mocks.getDeviceReadings.mockRejectedValueOnce(new OperationsError(409, "ambiguous-device", "Choose an application."));
+    const response = await request();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ type: "/api/problems/ambiguous-device" });
   });
 
   it("passes a historical snapshot, inclusive date filters and cursor", async () => {

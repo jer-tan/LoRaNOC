@@ -1,23 +1,25 @@
 import "server-only";
 
-import { and, count, desc, eq, gte, lt, lte, max, min, sql } from "drizzle-orm";
+import { and, count, desc, gte, lt, lte, max, min, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { ttnUplinks } from "@/db/schema";
 import { buildSensorHistory, HISTORY_PAGE_SIZE, type DeviceHistoryResponse } from "@/lib/sensor-history";
 import { resolveDecodedPayload } from "@/lib/ttn/decoder";
+import { identityFilter, resolveDeviceIdentity } from "@/lib/device-identity";
 
 const receivedTime = sql<Date>`coalesce(${ttnUplinks.receivedAt}, ${ttnUplinks.serverReceivedAt})`;
 
 export async function getDeviceHistory(input: {
   deviceId: string;
+  applicationId?: string;
   since?: Date;
   until?: Date;
   beforeId?: bigint;
   now?: Date;
 }): Promise<DeviceHistoryResponse> {
   const asOf = (input.now ?? new Date()).toISOString();
-  const deviceFilter = eq(ttnUplinks.deviceId, input.deviceId);
+  const deviceFilter = identityFilter(await resolveDeviceIdentity(input.deviceId, input.applicationId));
   const filters = [deviceFilter];
   if (input.since) filters.push(gte(receivedTime, input.since));
   if (input.until) filters.push(lte(receivedTime, input.until));

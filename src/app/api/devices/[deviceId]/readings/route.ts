@@ -3,11 +3,13 @@ import { z } from "zod";
 import { getDeviceReadings } from "@/lib/data/device-readings";
 import { requireDeviceRead } from "@/lib/device-api-auth";
 import { deviceIdSchema } from "@/lib/ttn/validation";
+import { OperationsError } from "@/lib/operations-error";
 
 export const dynamic = "force-dynamic";
 
 const timestamp = z.iso.datetime({ offset: true }).transform((value) => new Date(value));
 const querySchema = z.object({
+  applicationId: z.string().trim().max(255).optional(),
   at: timestamp.optional(),
   since: timestamp.optional(),
   until: timestamp.optional(),
@@ -51,7 +53,8 @@ export async function GET(request: Request, context: { params: Promise<{ deviceI
       return problem(request, 404, "device-not-found", "Device Not Found", "No uplinks are stored for this device ID.");
     }
     return Response.json(result, { headers: { "Cache-Control": "private, no-store, max-age=0" } });
-  } catch {
+  } catch (error) {
+    if (error instanceof OperationsError) return problem(request, error.status, error.code, "Device Selection Required", error.message);
     return problem(request, 500, "device-readings-failed", "Device Readings Unavailable", "The readings could not be loaded. Try again later.");
   }
 }

@@ -46,7 +46,7 @@ export function UplinkTable({
             return (
               <tr className={newIds.has(item.id) ? "new-row" : ""} key={item.id} onClick={() => onInspect(item.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onInspect(item.id); }} tabIndex={0}>
                 <td className="mono" title={formatExactTime(item.receivedAt)}>{newIds.has(item.id) ? <span className="new-badge">NEW</span> : null}{formatDateTime(item.receivedAt)}</td>
-                <td className="id-cell mono">{item.deviceId}</td>
+                <td className="id-cell mono">{item.deviceId}<div className="section-meta">{item.applicationId || "Unspecified application"}</div></td>
                 <td className="mono">{item.gatewayId ?? "—"}</td>
                 <td className="mono">{item.fCnt ?? "—"}</td>
                 <td className={`mono${item.rssi !== null && item.rssi >= -90 ? " signal-good" : item.rssi !== null && item.rssi < -110 ? " signal-warn" : ""}`}>{item.rssi === null ? "—" : `${item.rssi} dBm`}</td>

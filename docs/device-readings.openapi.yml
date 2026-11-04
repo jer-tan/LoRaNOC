@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LoRaNOC Device Readings API
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Retrieve a device's inferred connectivity status, latest decoded reading,
     and a paginated history across LoRaWAN sessions. This is an additive
@@ -16,10 +16,12 @@ paths:
   /devices:
     get:
       operationId: listDevices
-      summary: Discover device IDs
+      summary: Discover application-scoped device identities
       description: |
-        Returns up to 1,000 devices, ordered by latest uplink ID. Use search
-        to find IDs by case-insensitive substring.
+        Returns up to 1,000 application/device pairs, ordered by latest uplink
+        ID. The same deviceId can appear in more than one application. Use
+        search to find IDs by case-insensitive substring, then retain the
+        selected applicationId when requesting readings.
       security:
         - BearerApiKey: []
         - SessionCookie: []
@@ -69,6 +71,18 @@ paths:
         to retain the same time cutoff. Concurrent commits or deletions can
         still change the stored results. Historical connectivity is inferred
         from uplink receive times and is not a stored status log.
+
+        applicationId selects an exact application/device identity. An empty
+        value selects the unspecified application. If omitted, a device ID
+        belonging to one application retains the existing behavior; a device
+        ID found in multiple applications returns 409 instead of combining
+        their readings. Keep applicationId unchanged when requesting later
+        pages.
+
+        Status uses the currently registered reporting window, or 300 seconds
+        for an unconfigured device. The effective value is returned as
+        status.onlineWindowSeconds. Historical snapshots also use the current
+        configuration; historical reporting settings were not recorded.
       security:
         - BearerApiKey: []
         - SessionCookie: []
@@ -80,6 +94,23 @@ paths:
           description: Exact device ID; URL-encode it when necessary.
           schema: { type: string, minLength: 1, maxLength: 255 }
           example: uhi-node-01
+        - name: applicationId
+          in: query
+          required: false
+          allowEmptyValue: true
+          description: |
+            Exact application scope. Send applicationId= to select uplinks
+            with no application ID. Omit only when the device ID identifies
+            one application; ambiguous IDs return 409. Apply this same scope
+            to every page of a reading history.
+          schema: { type: string, maxLength: 255 }
+          examples:
+            named:
+              summary: A named application
+              value: uhi-monitor
+            unspecified:
+              summary: The unspecified application
+              value: ""
         - name: at
           in: query
           description: |
@@ -184,7 +215,7 @@ paths:
                 detail: Sign in or provide a valid device API key.
                 instance: /api/devices/uhi-node-01/readings
         "404":
-          description: No uplinks are stored for this device ID.
+          description: No uplinks are stored for this application/device identity.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -193,6 +224,17 @@ paths:
                 title: Device Not Found
                 status: 404
                 detail: No uplinks are stored for this device ID.
+                instance: /api/devices/uhi-node-01/readings
+        "409":
+          description: The device ID belongs to multiple applications and applicationId was omitted.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              example:
+                type: /api/problems/ambiguous-device
+                title: Device Selection Required
+                status: 409
+                detail: Multiple applications use this device ID. Select an application from Devices or supply applicationId.
                 instance: /api/devices/uhi-node-01/readings
         "500":
           description: The server could not load device readings.
@@ -228,7 +270,9 @@ components:
       required: [deviceId, applicationId, lastSeen, totalUplinks, lastRssi, lastSnr, gatewayId]
       properties:
         deviceId: { type: string }
-        applicationId: { type: [string, "null"] }
+        applicationId:
+          type: [string, "null"]
+          description: Part of the device identity. When this field is null, use applicationId= for scoped requests.
         lastSeen: { type: string, format: date-time }
         totalUplinks: { type: integer, minimum: 0 }
         lastRssi: { type: [number, "null"] }
@@ -267,14 +311,24 @@ components:
           type: string
           enum: [online, offline, unknown]
           description: |
-            Online if the latest uplink arrived less than 300 seconds before
-            asOf; offline at or after 300 seconds; unknown if no uplink had
-            arrived by asOf. This is an inference, not a stored status event.
+            Online if the latest uplink arrived less than onlineWindowSeconds
+            before asOf; offline at or after that window; unknown if no uplink
+            had arrived by asOf. This is an inference, not a stored status
+            event. Historical snapshots use the current inventory policy.
         lastReceivedAt:
           type: [string, "null"]
           format: date-time
           description: Application receive time of the latest uplink at asOf.
-        onlineWindowSeconds: { type: integer, const: 300 }
+        onlineWindowSeconds:
+          type: integer
+          minimum: 10
+          maximum: 12096000
+          description: |
+            Effective reporting window in seconds: the currently registered
+            expected interval multiplied by allowed missed intervals, or
+            300 seconds for an unconfigured device. This is the threshold
+            used to derive state, including for historical snapshots.
+          examples: [300, 1200]
     ReadingHistory:
       type: object
       additionalProperties: false

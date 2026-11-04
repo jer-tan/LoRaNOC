@@ -10,7 +10,7 @@ import {
 } from "@/lib/uplink-export";
 
 type ExportMode = "duration" | "count";
-type FeedFilters = { deviceId: string; search: string };
+type FeedFilters = { deviceId: string; search: string; applicationId?: string };
 
 function filenameFrom(response: Response) {
   const disposition = response.headers.get("content-disposition") ?? "";
@@ -43,6 +43,7 @@ export function UplinkExportDialog({ filters }: { filters: FeedFilters }) {
     if (mode === "duration") params.set("durationHours", durationHours.toString());
     else params.set("count", count);
     if (filters.deviceId) params.set("deviceId", filters.deviceId);
+    if (filters.applicationId !== undefined) params.set("applicationId", filters.applicationId);
     if (filters.search) params.set("search", filters.search);
 
     try {
