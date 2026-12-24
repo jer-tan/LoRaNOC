@@ -1,6 +1,95 @@
-# LoRaWAN Monitor
+# LoRaNOC — FCRI Urban Sensing Observatory
 
-A production-oriented, authenticated monitoring console for LoRaWAN uplinks delivered by The Things Network (TTN). The application receives custom-webhook requests, validates a machine secret, stores the complete request and normalized gateway receptions in Neon PostgreSQL, and exposes telemetry through Better Auth sessions, scoped device API keys, and optional public links for a node’s latest reading.
+An authenticated LoRaWAN monitoring, field-operations, and research observatory for uplinks delivered by The Things Network (TTN), built for the Future Cities Research Institute (FCRI) Urban Heat Island Observatory.
+
+The application receives TTN Custom Webhook deliveries, validates a machine-only shared secret, persists full raw requests alongside normalized uplinks and gateway receptions in Neon PostgreSQL, and surfaces live telemetry, device fleet management, alerts, gateway analytics, multi-site scientific comparisons, ingestion diagnostics, and programmatic data access through Better Auth sessions, scoped device API keys, and optional public latest-reading JSON links.
+
+## What’s Available in This App
+
+### Pages and screens
+
+| Route | View | What it provides | Access |
+|---|---|---|---|
+| `/` | **Live uplinks** | Real-time uplink feed (1s polling), network summary strip, device/application/search filters, JSON export dialog, and slide-over payload inspector | Signed-in user |
+| `/devices` | **Devices** | Unified fleet register combining discovered nodes and pre-registered inventory, reporting status summary, filters, and admin device registration/editing | Signed-in user (admin to edit) |
+| `/devices/[deviceId]` | **Device detail** | Live online/offline/maintenance status, latest signal cards, public JSON share link controls, unified cross-session sensor history charts, AS923 DR/channel analytics, current decoded readings, device-locked live feed, and per-gateway receptions | Signed-in user |
+| `/alerts` | **Alerts** | Current derived overdue reporting and invalid-sensor conditions with direct links to device detail and inline uplink inspection | Signed-in user |
+| `/gateways` | **Gateways** | Trailing 24-hour gateway traffic overview, reception/uplink/device counts, average RSSI/SNR, and detail modal with hourly UTC activity and paginated devices heard | Signed-in user |
+| `/research` | **Research** | Multi-site comparison of up to 4 scoped devices on one shared measurement and UTC period with shared-scale hourly charts, validity/coverage stats, daily UTC summaries, and CSV export | Signed-in user |
+| `/health` | **Ingestion health** | Independent database readiness check, latest stored uplink timestamp, and 24-hour UTC webhook outcome breakdown (accepted, duplicate, invalid, failed) | Signed-in user |
+| `/api-docs` | **API docs** | Self-service `loranoc_` device API key management, interactive session-backed request builder for device readings, copyable `curl` examples, and downloadable OpenAPI 3.1 contracts | Signed-in user |
+| `/accounts` | **Accounts** | Searchable, paginated user directory to create accounts, assign `user`/`admin` roles, and delete accounts with safety guards | Administrator only |
+| `/login` | **Sign in** | Email/password sign-in and optional initial account creation when `AUTH_ALLOW_SIGNUP=true` | Public (redirects to `/` if signed in) |
+
+### Feature breakdown
+
+#### Live uplink console & payload inspector (`/`)
+- **Network summary strip**: Live-updating counters for total uplinks, distinct `(applicationId, deviceId)` devices, relative time since last uplink (ticking every second), and most recent gateway ID.
+- **Incremental live feed**: Polls `GET /api/uplinks?afterId=<cursor>` every second, drains bursts in ascending ID order without cursor gaps, highlights newly arrived packets with a `NEW` badge for 4 seconds, and supports **Pause Live / Resume Live** without interrupting ingestion.
+- **Filtering & pagination**: Combine an exact application-scoped device picker with case-insensitive device-ID substring search. Filter state syncs to `?device=`, `?applicationId=`, and `?q=` for bookmarkable views. Load older records via `beforeId` keyset pagination (browser retains up to 1,000 rows; database stores all history).
+- **Uplink table**: Displays receive timestamp in the viewer's local timezone, device ID and application scope, strongest gateway, frame counter (`FCnt`), color-coded RSSI, SNR, derived AS923 data rate and channel (`DR` / `Ch`, SF, bandwidth, frequency), `FPort`, and a formatted summary of decoded sensor readings.
+- **Payload Inspector drawer**: Click or press Enter/Space on any row to fetch `GET /api/uplinks/[id]` and inspect device identifiers (`deviceId`, `applicationId`, `devEui`), LoRaWAN parameters (`FPort`, `FCnt`, `DR`, `Channel`, `Frequency`, `SF`, `Bandwidth`, `Consumed Airtime`), strongest radio metrics, formatted decoded payload JSON, decoder warnings, all per-gateway receptions (`Gateway`, `RSSI`, `SNR`, `Channel RSSI`), and collapsible/copyable raw TTN webhook JSON.
+- **Bounded JSON export dialog (`Export JSON`)**: Download normalized uplinks as a chronological JSON array inheriting the active feed filters, choosing either a rolling duration preset (`1h`, `6h`, `24h`, `7d`, `30d`, `90d`; API supports `1–2,160` hours, failing with `422` if > 10,000 rows match) or an exact sample of the latest `1–10,000` records.
+
+#### Device fleet & inventory (`/devices`)
+- Combines observed LoRaWAN nodes with optional administrator-managed inventory metadata (`device_inventory`), evaluating up to 1,000 combined `(applicationId, deviceId)` identities. Larger fleets fail explicitly (`422`) rather than returning partial status or alert counts.
+- Summary strip tracks **Reporting**, **Overdue**, **Never reported**, and **Maintenance** counts (reflecting active search and site filters).
+- Filter by search text (matching device ID, application ID, display name, or owner), configured site, and status; paginated (25 per page) and auto-refreshed every 30 seconds while the tab is visible (failed refreshes preserve the last snapshot with a stale indicator).
+- Administrators can **Register device** before field deployment or **Configure / Edit device** on any row to set display name, site, responsible person, field notes, expected reporting interval (`10–604,800` seconds, default `60`), allowed missed intervals (`1–20`, default `5`), and maintenance mode.
+- The effective reporting window is `expectedIntervalSeconds × allowedMissedIntervals` (unconfigured nodes default to `300` seconds). Never-seen registered nodes remain `never_seen` and wait one full reporting window after registration before raising an alert. Maintenance pauses expected reporting and suppresses alerts.
+
+#### Device detail, sensor history, AS923 radio analytics & public links (`/devices/[deviceId]`)
+- **Scoped identity & live status**: Accepts optional `?applicationId=` (an empty value selects the unspecified application; omitting scope on a device ID present in multiple applications prompts for disambiguation / returns `409`). Displays live `Online` / `Offline` / `Maintenance` status that updates in real time as new uplinks arrive or the reporting window elapses, alongside latest `Last seen`, total uplink count, `RSSI`, `SNR`, and strongest `Gateway`.
+- **Share latest reading**: Authenticated users can generate, copy, open, replace, or revoke a public JSON URL (`/api/shared/devices/[token]`) for the device and application. Each user can hold one active link per `(applicationId, deviceId)`; the full URL is displayed once on creation, only a SHA-256 hash is stored, and replaced/revoked URLs return `404`.
+- **Unified Sensor History**: Plots numeric decoded sensor measurements across all LoRaWAN sessions on a continuous receive-time axis (unaffected by session resets or frame-counter resets).
+  - Supports quick time-window presets (`24h`, `7d`, `30d`, `All`), custom local `From`/`To` dates, measurement-unit filtering (`Temperature`, `Humidity`, `Pressure`, `Solar radiation`, `Wind · m/s`, `Wind · km/h`, `Acceleration`, `Gyroscope`, or custom fields), and 30-second auto-refresh toggle plus manual refresh.
+  - Up to 2,000 uplinks and 64 distinct numeric fields per page, with `Earlier uplinks` / `Newer uplinks` cursor pagination and no downsampling.
+  - Breaks traces into blank gaps for invalid/missing readings or silence exceeding the adaptive inactivity threshold (`max(5 minutes, 3 × median uplink interval)`), keeps `0` as a valid value, renders isolated single readings as discrete dots, and supports hover/touch plus keyboard-accessible range sliders showing exact timestamp, `FCnt`, and value alongside per-view min/max/valid counts.
+- **AS923 Radio Distribution**: Interactive SVG bar chart of stored uplink counts across AS923 LoRa data rates (`DR0`–`DR6`). Selecting any DR column drills down into side-by-side channel occupancy for the `AS_920_923` Malaysia/Singapore 8-channel plan (`Ch0`–`Ch7`), highlighting any unmapped/unknown frequencies and reporting unclassified uplink counts.
+- **Current Readings**: Structured metric cards from the latest decoded payload with engineering units and explicit invalid-sensor styling.
+- **Device-locked Live Uplink Feed & Gateway Receptions**: Full live uplink table (with JSON export and Payload Inspector) locked to the node, plus the latest observation per distinct gateway ID (up to 20 gateways).
+
+#### Current field alerts (`/alerts`)
+- Derives live current issues from the fleet snapshot: **Reporting overdue**, **First uplink overdue** (for never-seen registered devices past their post-registration reporting window), and **Invalid sensor readings** (explicit `false` validity flags in the latest uplink).
+- Excludes devices in maintenance mode, refreshes every 30 seconds while visible (plus manual **Check now**), marks retained snapshots as stale on refresh failure, and automatically clears issues once healthy observations arrive.
+- Filter by search (device ID, application ID, display name, owner), issue type (`overdue` / `sensor`), and site. Each alert links to the scoped device page and provides a **View uplink** button that opens the Payload Inspector directly on the offending packet.
+- This is a current-conditions page; it does not run unattended background checks, send external notifications, or store incident history.
+
+#### Gateway traffic (`/gateways`)
+- Summarizes observed reception activity over a trailing 24-hour window (`[windowStart, asOf)`), reporting gateway ID groups, total receptions, distinct uplinks, distinct `(applicationId, deviceId)` identities, last observed reception, and average RSSI/SNR.
+- Previously observed gateways remain listed during quiet periods. Receptions without a gateway ID are grouped under an explicit **Unknown gateway ID** category. Traffic silence reflects observed receptions only and does not establish gateway power or connectivity state.
+- Supports gateway ID search, 30-second auto-refresh, pagination, and a **Gateway details** modal drawer showing 24-hour metrics, an **Hourly reception activity (UTC)** bar chart with expandable hourly table, and a paginated **Devices heard** table linking to each scoped device page.
+
+#### Research comparisons & CSV export (`/research`)
+- Compares 1 to 4 scoped devices on one shared recognized numeric measurement, engineering unit, and UTC date/time range (end timestamp exclusive; capped at 31 days and 10,000 combined source uplinks, returning `422` when exceeded). Device choices support up to 1,000 combined registered/observed identities.
+- **Hourly means (UTC)**: Per-device SVG charts sharing identical time and Y-axis scales, with keyboard-accessible hourly sliders and blank gaps (no interpolation) where no usable reading exists.
+- **Device statistics & completeness**: Reports uplinks received, usable count, min/mean/max, explicit validity breakdown (`valid`, `invalid`, `missing`, `validity_unspecified`), and estimated reporting-slot coverage using the device's currently registered `expectedIntervalSeconds` starting no earlier than registration (bursts occupy one slot; historical maintenance and interval changes are not inferred).
+- **Daily summaries (UTC)**: Paginated UTC daily aggregation table (`Uplinks`, `Usable`, `Min`, `Mean`, `Max`).
+- **CSV export (`Download CSV`)**: Downloads the exact submitted selection (`GET /api/research/export`), preserving `application_id`, `device_id`, `site`, `received_at_utc`, `application_received_at_utc`, `measurement_key`, `measurement_label`, `unit`, `value`, and `validity`, while neutralizing spreadsheet formula prefixes (`=`, `+`, `@`, `-`, control/tab/newline characters).
+
+#### Ingestion health (`/health`)
+- Separates database readiness and telemetry storage freshness (`lastStoredUplinkAt`) from best-effort hourly webhook delivery counters (`New deliveries`, `Duplicate deliveries`, `Invalid payloads`, `Storage failures`).
+- Covers 24 UTC hourly buckets (current partial UTC hour plus the preceding 23 hours) in a stacked SVG chart and expandable coverage table, explicitly distinguishing unobserved pre-instrumentation hours (`—`) from measured zeros and showing when observation started.
+- Counter write failures never fail an accepted webhook response, and a database outage may also prevent recording its failure counter. This diagnostic page does not replace an external availability monitor.
+
+#### API documentation & personal API keys (`/api-docs`)
+- **Your API keys**: Create, copy (full key shown once), list, and revoke user-owned `loranoc_`-prefixed Better Auth API keys. Keys expire after 90 days and authorize only device discovery (`GET /api/devices`) and readings (`GET /api/devices/[deviceId]/readings`).
+- **Interactive request builder**: Pick an application-scoped device, adjust `limit`, `at`, `since`, `until`, and `beforeId`, execute requests using the signed-in browser session, inspect formatted JSON and HTTP status codes, and copy ready-to-run `curl` commands (including a non-echoed terminal key prompt).
+- **Contract downloads**: Download OpenAPI 3.1 YAML contracts for Device Readings (`/api/openapi/device-readings`) and Field Operations (`/api/openapi/field-operations`).
+
+#### Platform users & roles (`/accounts`, admin only)
+- Administrator-only directory backed by Better Auth's admin plugin with two platform roles:
+  - `admin`: Full telemetry access, fleet inventory management, and `/accounts` user administration.
+  - `user`: Full access to live uplinks, devices, alerts, gateways, research, ingestion health, API docs/keys, and public share links; no inventory mutations or account management.
+- Supports searching by email or name, paginated listing (25/page), creating accounts with temporary passwords (12–128 characters), switching roles, and permanently deleting users (cascading Better Auth sessions, credential accounts, and device share links without deleting telemetry).
+- Prevents self-demotion, self-deletion, and demoting or deleting the final administrator both in `/api/admin/users` and in Better Auth database hooks.
+
+#### Interface & theming
+- Responsive institutional layout styled with Tailwind CSS v4 and self-hosted Fontsource typography (`IBM Plex Sans`, `Montserrat`, `IBM Plex Mono`).
+- Automatic light and dark theme switching via CSS `prefers-color-scheme`.
+- Search engine indexing disabled (`robots: noindex, nofollow`).
+
+---
 
 ## Architecture
 
@@ -14,69 +103,243 @@ LoRaWAN sensor → LoRa RF → gateway → TTN
                                      ▼
                           Neon PostgreSQL (truth)
                                      │
-                         incremental ID polling (~1s)
-                                     ▼
-                         authenticated Next.js UI
+            ┌────────────────────────┼────────────────────────┐
+            ▼                        ▼                        ▼
+   Better Auth session     Bearer loranoc_ API key     Public share token
+   (Web UI + Ops APIs)    (Devices + Readings API)   (Latest reading JSON)
 ```
 
-Human and machine authentication are deliberately separate:
+Authentication boundaries are intentionally separated:
 
-- Humans use Better Auth email/password sessions at `/api/auth/*`.
-- Device API clients can use a user-owned Better Auth API key for device discovery and readings.
-- Anyone with a public JSON link can read the latest uplink for the device and application selected by its owner.
-- TTN uses only `X-TTN-Webhook-Secret` at `/api/ttn/webhook`.
-- A Better Auth browser cookie never authorizes the TTN webhook, and a TTN secret never authorizes telemetry reads.
+- **Humans (Web UI & operational APIs)**: Better Auth email/password database-backed sessions at `/api/auth/*`.
+- **Device API clients**: User-owned Better Auth API keys (`Authorization: Bearer loranoc_...`) scoped solely to `GET /api/devices` and `GET /api/devices/[deviceId]/readings`. Keys never act as browser or admin sessions (`enableSessionForAPIKeys: false`).
+- **Public latest-reading consumers**: Unguessable per-user, per-device share tokens at `GET /api/shared/devices/[token]`.
+- **TTN webhook ingestion**: Machine-only `X-TTN-Webhook-Secret` header at `POST /api/ttn/webhook`. A browser session never authorizes the webhook, and the webhook secret never authorizes telemetry reads.
 
-There is no in-memory event bus or long-lived process state. Closing the dashboard cannot lose messages because Neon is the source of truth.
+There is no in-memory event bus or long-lived process state. Closing the browser cannot lose messages because Neon PostgreSQL is the source of truth.
 
-## Stack
+### Application-scoped device identity
 
-- Next.js App Router, React, TypeScript, and Tailwind CSS
-- Neon PostgreSQL through `@neondatabase/serverless`
-- Drizzle ORM and Drizzle Kit migrations
-- Better Auth with the official Drizzle adapter, admin plugin, roles, and database-backed sessions
-- Zod validation and Lucide icons
-- pnpm and Vercel
+Every device is identified by the pair `(applicationId, deviceId)`. Device-specific telemetry endpoints accept an optional `applicationId` query parameter (an explicit empty value `applicationId=` selects records whose application is unspecified). Omitting `applicationId` works when a `deviceId` exists in only one application; if the same `deviceId` appears in multiple applications, the server returns `409` and requires explicit selection. The live feed, device page, history, exports, research tool, share links, and API docs request builder all preserve scope.
 
-## Field operations and research
+---
 
-The authenticated navigation includes **Devices**, **Alerts**, **Gateways**, **Research**, and **Ingestion health**.
+## Supported Payloads, Fallback Decoder & AS923 Radio Plan
 
-- **Devices** combines discovered nodes with optional inventory metadata. Administrators can register a node before deployment and edit its name, site, responsible person, notes, reporting interval, allowed missed intervals, and maintenance state. The effective reporting window is the interval multiplied by the allowed missed intervals. Unconfigured nodes retain the 300-second default. Never-seen nodes wait one reporting window after registration before raising an alert. Maintenance pauses expected reporting and alerts.
-- **Alerts** shows current overdue reporting and explicitly invalid sensors in the latest uplink, with links to device/uplink evidence. Checks run when the page/API is requested and every 30 seconds while the page is visible. Healthy observations automatically remove the related current issue. This is a current-conditions page; it does not provide unattended checks, notifications, or incident history. Failed refreshes mark the retained snapshot as stale.
-- **Gateways** shows a trailing 24-hour reception window, distinct uplinks, distinct application/device identities, average signal measurements, hourly activity, and paginated device evidence. Previously observed gateways remain listed during quiet periods. A missing gateway ID is an explicit unknown category. Traffic silence does not establish gateway power/connectivity state.
-- **Research** compares up to four devices using the same measurement, engineering unit, and time range. Hourly graphs share their scales, daily summaries use UTC, and silence/invalid values leave gaps. Explicitly invalid values are excluded from numerical summaries; values without supplied validity remain usable and are counted separately. Estimated coverage counts occupied reporting slots using the currently registered interval, beginning no earlier than registration. CSV preserves identities, timestamps, units, and validity, and neutralizes spreadsheet formulas in text fields.
-- **Ingestion health** separates stored telemetry freshness from best-effort webhook request counters. Its window contains the current UTC hour plus the preceding 23 hourly buckets, with the current and first observed hour identified as partial. Hours before instrumentation began are unobserved, rather than measured zero. Metrics failures do not change a successful ingestion response; a database outage may also prevent recording its failure counter. This diagnostic page does not replace an external availability monitor.
+### FPort 10 weather-station fallback decoder
 
-Fleet evaluation and research device choices support up to 1,000 combined registered/observed identities. Larger snapshots fail explicitly instead of returning partial status or alert counts. Research allows at most 31 days and 10,000 combined source uplinks; oversized selections return `422` and require a smaller selection. Comparison data refreshes on submission; CSV uses the submitted selection. Neither historical reporting intervals nor historical maintenance periods are inferred.
+When TTN omits `decoded_payload`, the application decodes Base64 `frm_payload` on **FPort 10** using the weather-station binary format (preserving any TTN-supplied `decoded_payload` and untouched `raw_payload`). The same fallback runs on read for previously stored raw-only rows across feeds, device pages, history, readings, research, and exports without needing a database backfill:
 
-Device identity is the pair `(applicationId, deviceId)`. Device-specific telemetry APIs accept optional `applicationId`; an explicit empty value selects records whose application is unspecified. Omitting scope works for a device name belonging to one application. A repeated name across applications returns `409` and requires a selection. The device feed, history, exports, and in-app request builder preserve scope.
+| Version | Byte length | Sensors & flags |
+|---|---|---|
+| **v3** (legacy) | 44 bytes | `SHT45` (temp, RH), `GY-906` (ambient/object temp), `BME280` (temp, RH, pressure), `MPU-6050` (3-axis accel, 3-axis gyro, temp), `DS3231` RTC (MYT `+08:00` datetime, oscillator-stop validity flag, temp), RS485 solar irradiance (`W/m²`), GPIO7 wind speed (`m/s`, `km/h`) |
+| **v4** | 34 bytes | Same sensor suite as v3 without `DS3231` RTC |
+| **v5** | 36 bytes | Same sensor suite as v4 plus `CJMCU-9808` (`mcp9808` temperature) |
 
-Apply migration `0005_field_operations` with `pnpm db:migrate` before running the new features. It adds inventory metadata, hourly counters, and an application/device lookup index. The index build can block telemetry writes while it runs, so schedule it appropriately on an active deployment. No additional environment variables or external services are required.
+- Per-sensor validity bits populate `decoded_payload.valid.*`. Unavailable sensors emit decoder warnings shown in the Payload Inspector and surface as invalid readings in Current Readings and Alerts.
+- **Legacy flat payload fields** are also recognized with units: `temperature` (°C), `humidity` (%), `wind_speed` (m/s), `solar_radiation` (W/m²), `surface_temperature` (°C), `globe_temperature` (°C), and `pressure` (hPa).
+- Arbitrary nested or flat custom decoded fields are automatically flattened and displayed (up to 64 readings, nesting depth 8). Unsupported or malformed payloads remain stored and inspectable as raw data without fabricated readings.
 
-All new operational APIs require a Better Auth session; device API keys retain their existing device discovery/readings scope. Inventory mutations additionally require administrator access and a same-origin browser request. Download the [field operations OpenAPI contract](docs/field-operations.openapi.yml) through `/api/openapi/field-operations` while signed in, or read the checked-in contract for schemas and examples.
+### AS923 data rates & `AS_920_923` channel mapping
 
-## Prerequisites
+The app derives data rates and channel numbers from TTN's `settings.data_rate.lora` and `settings.frequency` metadata for the Malaysia/Singapore `AS_920_923` frequency plan:
 
-- Node.js 20.19 or newer
-- pnpm 11
-- A Neon PostgreSQL project
+- **Data rates**: `DR0` (SF12/125 kHz), `DR1` (SF11/125 kHz), `DR2` (SF10/125 kHz), `DR3` (SF9/125 kHz), `DR4` (SF8/125 kHz), `DR5` (SF7/125 kHz), `DR6` (SF7/250 kHz).
+- **Uplink channels**: `Ch0` (923.2 MHz), `Ch1` (923.4 MHz), `Ch2` (922.2 MHz), `Ch3` (922.4 MHz), `Ch4` (922.6 MHz), `Ch5` (922.8 MHz), `Ch6` (923.0 MHz), `Ch7` (922.0 MHz).
 
-## Local setup
+---
 
-1. Install dependencies.
+## API Reference & Access Policy
+
+### Checked-in OpenAPI 3.1 contracts
+
+- [`docs/device-readings.openapi.yml`](docs/device-readings.openapi.yml) — Device discovery, readings snapshot/history, and public share link schemas (also downloadable via `GET /api/openapi/device-readings`).
+- [`docs/field-operations.openapi.yml`](docs/field-operations.openapi.yml) — Fleet inventory, alerts, gateways, research comparison/CSV, and ingestion health contracts (also downloadable via `GET /api/openapi/field-operations`).
+- [`docs/uplink-export.openapi.yml`](docs/uplink-export.openapi.yml) — Bounded JSON uplink export contract.
+
+### Route access matrix
+
+| Route | Access | Notes |
+|---|---|---|
+| `POST /api/ttn/webhook` | TTN webhook secret (`X-TTN-Webhook-Secret`) | 1 MiB body limit; constant-time secret verification |
+| `GET`, `POST /api/auth/*` | Better Auth handler | Email/password auth, sessions, admin plugin, API key CRUD |
+| `GET /api/uplinks` | Better Auth session | Incremental `afterId` / backward `beforeId` pagination; excludes `rawPayload` |
+| `GET /api/uplinks/[id]` | Better Auth session | Full uplink detail including `rawPayload` and `gatewayReceptions` |
+| `GET /api/uplink-exports` | Better Auth session | Bounded JSON array download (`mode=duration` or `mode=count`) |
+| `GET /api/stats` | Better Auth session | Total uplinks, distinct device count, latest uplink time, recent gateway |
+| `GET /api/devices` | Better Auth session **or** device API key | Discovers up to 1,000 `(applicationId, deviceId)` summaries (`search` filter) |
+| `GET /api/devices/[deviceId]` | Better Auth session | Signal summary, activity policy, recent receptions, AS923 DR/channel distribution |
+| `GET /api/devices/[deviceId]/history` | Better Auth session | Unified cross-session sensor history (`applicationId`, `since`, `until`, `beforeId`) |
+| `GET /api/devices/[deviceId]/readings` | Better Auth session **or** device API key | Snapshot status, latest reading, and paginated history (`application/problem+json` errors) |
+| `GET /api/devices/[deviceId]/share-link` | Better Auth session | Checks whether current user has an active share link (requires `applicationId` query param) |
+| `POST`, `DELETE /api/devices/[deviceId]/share-link` | Same-origin Better Auth session | Creates/replaces (`201`) or revokes current user's public JSON link |
+| `GET /api/shared/devices/[token]` | Public (no auth) | Latest reading & inferred status JSON; CORS `*`, `no-store`, `noindex`, `no-referrer` |
+| `GET /api/fleet` | Better Auth session | Bounded fleet register (<= 1,000 identities) with status counts & pagination |
+| `POST /api/fleet`, `PATCH /api/fleet/[id]` | Same-origin administrator | Register or update device inventory (`16 KiB` body cap) |
+| `GET /api/alerts` | Better Auth session | Current derived overdue & invalid-sensor issues (`search`, `site`, `type`, pagination) |
+| `GET /api/gateways` | Better Auth session | Trailing 24h gateway summaries (`search`, `asOf`, `page`, `pageSize`) |
+| `GET /api/gateways/[gatewayId]` | Better Auth session | Gateway hourly UTC activity & paginated devices heard; key is `unknown` or `id:<gatewayId>` |
+| `GET /api/research`, `GET /api/research/export` | Better Auth session | Bounded 1–4 device comparison JSON and formula-safe CSV (`<= 31d`, `<= 10,000` uplinks) |
+| `GET /api/ingestion-health` | Better Auth session | DB readiness, latest stored uplink, and 24-hour UTC webhook counters |
+| `GET /api/openapi/device-readings` | Better Auth session | Downloads `device-readings.openapi.yml` |
+| `GET /api/openapi/field-operations` | Better Auth session | Downloads `field-operations.openapi.yml` |
+| `GET /api/admin/users` | Administrator session | Searchable, paginated user list (safe fields only) |
+| `POST`, `PATCH`, `DELETE /api/admin/users` | Same-origin administrator | Create user, change role, or delete user with last-admin/self guards |
+| `/`, `/devices`, `/devices/*`, `/alerts`, `/gateways`, `/research`, `/health`, `/api-docs` | Server-validated Better Auth session | Redirects unauthenticated visitors to `/login` |
+| `/accounts` | Server-validated administrator | Redirects non-admins to `/` |
+| `/login` | Public | Redirects authenticated users to `/` |
+
+When an `Authorization` header is sent to `/api/devices` or `/api/devices/[deviceId]/readings`, it must carry a valid `Bearer` API key even if a session cookie is also present. API keys stop working immediately if revoked, expired, or if their owner is deleted or actively banned.
+
+### Device readings API (`GET /api/devices/{deviceId}/readings`)
+
+Create a `loranoc_` API key in **API docs** (`/api-docs`) and supply it as a Bearer token:
+
+```bash
+export LORANOC_URL="http://localhost:3000"
+printf 'API key: '
+read -rs LORANOC_API_KEY
+printf '\n'
+
+# Discover application-scoped device IDs
+curl --fail-with-body --silent --show-error \
+  --header "Authorization: Bearer $LORANOC_API_KEY" \
+  "$LORANOC_URL/api/devices"
+
+# Latest status and reading (+ 1 history item)
+curl --fail-with-body --silent --show-error \
+  --header "Authorization: Bearer $LORANOC_API_KEY" \
+  "$LORANOC_URL/api/devices/uhi-node-01/readings?applicationId=uhi-monitor&limit=1"
+
+# Historical snapshot and bounded date-range page
+curl --fail-with-body --silent --show-error \
+  --header "Authorization: Bearer $LORANOC_API_KEY" --get \
+  --data-urlencode 'applicationId=uhi-monitor' \
+  --data-urlencode 'at=2026-09-12T12:00:00Z' \
+  --data-urlencode 'since=2026-09-01T00:00:00Z' \
+  --data-urlencode 'until=2026-09-12T12:00:00Z' \
+  --data-urlencode 'limit=50' \
+  "$LORANOC_URL/api/devices/uhi-node-01/readings"
+
+unset LORANOC_API_KEY
+```
+
+Query parameters:
+- `applicationId` — Optional exact application scope (`applicationId=` selects the unspecified application). Required when a `deviceId` exists in multiple applications (`409` otherwise).
+- `at` — Optional ISO 8601 timestamp with timezone, no later than now (defaults to request time). Constrains `status`, `latest`, and `history` to uplinks received by the application on or before `at`.
+- `since`, `until` — Optional inclusive ISO 8601 timestamps with timezone (`since <= until`), filtering `history` only by TTN receive time (`receivedAt`, falling back to `serverReceivedAt`).
+- `limit` — History page size, `1–100` (default `50`).
+- `beforeId` — Positive 64-bit decimal string cursor from `history.nextBeforeId`.
+
+Snapshot semantics:
+- `status.state` is `online` if the application received an uplink less than `status.onlineWindowSeconds` before `asOf`, `offline` otherwise, or `unknown` if no uplink existed by `asOf`.
+- `history.items` spans all LoRaWAN sessions in descending uplink ID order. When `history.hasMore` is `true`, pass `beforeId=history.nextBeforeId`, retain date/application filters, and set `at` to the first response's `asOf`.
+- Errors (`400`, `401`, `404`, `409`, `500`) use `application/problem+json`. Apply per-key or per-IP rate limits at the deployment edge.
+
+### Public JSON link for latest reading (`GET /api/shared/devices/{token}`)
+
+Open any device with at least one uplink from **Devices**, click **Share latest reading → Generate JSON link**, and fetch the URL without authentication:
+
+```bash
+curl --fail-with-body "$LORANOC_SHARE_URL"
+```
+
+Returns `{ applicationId, deviceId, asOf, status, latest }`. Responses include `Access-Control-Allow-Origin: *`, `Cache-Control: private, no-store, max-age=0`, `X-Robots-Tag: noindex`, and `Referrer-Policy: no-referrer`. Links stop working if replaced, revoked, or if the creating user is deleted or actively banned.
+
+### Uplinks & uplink export parameters
+
+- `GET /api/uplinks`: `deviceId`, `applicationId`, `search`, `limit` (`1–100`, default `50`), `afterId`, `beforeId` (`afterId` and `beforeId` cannot be combined).
+- `GET /api/uplink-exports`: `deviceId`, `applicationId`, `search`, plus exactly one mode:
+  - `mode=duration&durationHours=<1–2160>` (returns `422` if > 10,000 rows match)
+  - `mode=count&count=<1–10000>` (latest matching rows)
+  - Returns chronological JSON with `Content-Disposition: attachment` and `X-Export-Record-Count`. Apply per-session or per-IP edge rate limits (`429` + `Retry-After`) in public deployments.
+
+---
+
+## Ingestion & Deduplication
+
+### Configure The Things Network
+
+In the TTN Console:
+
+```text
+Applications → <application> → Integrations → Webhooks → Add Webhook → Custom Webhook
+```
+
+- **Format**: `JSON`
+- **Base URL**: `https://YOUR-DOMAIN`
+- **Uplink Message Path**: `/api/ttn/webhook`
+- **Header**: `X-TTN-Webhook-Secret: <exact TTN_WEBHOOK_SECRET value>`
+- **Enabled messages**: **Uplink Messages**
+
+Leave **Filter event data** empty for complete envelopes, or include at least:
+
+```text
+up.end_device_ids
+up.correlation_ids
+up.received_at
+up.uplink_message
+```
+
+Missing `end_device_ids` or `uplink_message` returns `400 Invalid TTN uplink` with field-path `issues` in both the response and server logs (without logging payload values).
+
+### Deduplication & gateway idempotency
+
+Every uplink receives a deterministic SHA-256 `deduplication_id`:
+1. When `correlation_ids` are supplied, hashes `["v1", applicationId, deviceId, ...sortedUniqueCorrelationIds]`.
+2. Otherwise hashes `["v1", applicationId, deviceId, f_cnt, received_at, frm_payload]`.
+
+A unique database index enforces concurrency safety, and duplicate deliveries return `200` to stop TTN retries. Gateway reception rows are independently idempotent on `(uplink_id, reception_index)` so retries after partial failures repair missing gateway rows without duplicating existing ones.
+
+---
+
+## Tech Stack & Project Structure
+
+- **Framework**: Next.js 16 (App Router), React 19, TypeScript (strict)
+- **Styling**: Tailwind CSS v4, custom FCRI light/dark CSS tokens, Fontsource (`IBM Plex Sans`, `Montserrat`, `IBM Plex Mono`), Lucide icons
+- **Database**: Neon PostgreSQL (`@neondatabase/serverless`), Drizzle ORM & Drizzle Kit
+- **Authentication**: Better Auth (`@better-auth/drizzle-adapter`, `admin` plugin, `@better-auth/api-key`)
+- **Validation & Testing**: Zod v4, Vitest, Testing Library, jsdom, ESLint
+- **Tooling**: pnpm 11, Vercel
+
+```text
+├── docs/                       # OpenAPI 3.1 contracts (device-readings, field-operations, uplink-export)
+├── drizzle/                    # Checked-in SQL migrations (0000–0006) and Drizzle metadata
+├── scripts/
+│   ├── migrate.ts              # Applies Drizzle migrations against DATABASE_URL
+│   └── send-test-uplink.ts     # Posts a realistic multi-gateway test uplink to /api/ttn/webhook
+├── src/
+│   ├── app/
+│   │   ├── (monitor)/          # Authenticated pages (/, /devices, /alerts, /gateways, /research, /health, /api-docs, /accounts)
+│   │   ├── api/                # REST, webhook, Better Auth, OpenAPI, and public share-link route handlers
+│   │   └── login/              # Sign-in and gated initial signup page
+│   ├── components/             # UI modules grouped by admin, api, auth, dashboard, devices, layout, operations
+│   ├── db/                     # Drizzle schema (schema.ts, auth-schema.ts) and Neon HTTP client
+│   └── lib/                    # Auth, data loaders, FPort 10 decoder, AS923 radio mapping, fleet/research/history engines, validation
+└── tests/                      # Vitest unit, API route, data layer, and UI component test suite
+```
+
+---
+
+## Prerequisites & Local Setup
+
+- **Node.js** 20.19 or newer
+- **pnpm** 11
+- A **Neon PostgreSQL** project
+
+1. **Install dependencies**
 
    ```bash
    pnpm install
    ```
 
-2. Copy the environment template.
+2. **Configure environment variables**
 
    ```bash
    cp .env.example .env.local
    ```
 
-3. Fill in every value in `.env.local`.
+   Populate `.env.local`:
 
    ```env
    DATABASE_URL=postgresql://user:password@host.neon.tech/neondb?sslmode=require
@@ -86,19 +349,17 @@ All new operational APIs require a Better Auth session; device API keys retain t
    AUTH_ALLOW_SIGNUP=false
    ```
 
-   Generate the Better Auth secret with:
+   Generate a Better Auth secret with `pnpm auth:secret`. (`BETTER_AUTH_SECRET` must be >= 32 characters; `TTN_WEBHOOK_SECRET` must be >= 16 characters.)
 
-   ```bash
-   pnpm auth:secret
-   ```
-
-4. Apply the checked-in Drizzle migrations to Neon.
+3. **Apply database migrations**
 
    ```bash
    pnpm db:migrate
    ```
 
-5. Create the first account. Temporarily set `AUTH_ALLOW_SIGNUP=true`, start the application, open `/login`, select **Create Account**, then promote that account to `admin` in the Neon SQL Editor:
+4. **Create the initial administrator**
+
+   Temporarily set `AUTH_ALLOW_SIGNUP=true`, run `pnpm dev`, open `/login`, select **Create Account** (minimum 12-character password), then promote that user in Neon SQL Editor:
 
    ```sql
    UPDATE "user"
@@ -106,33 +367,37 @@ All new operational APIs require a Better Auth session; device API keys retain t
    WHERE lower("email") = lower('your-email@example.com');
    ```
 
-   Sign out and back in, verify that **Accounts** appears in the navigation, then set `AUTH_ALLOW_SIGNUP=false` and restart the app.
+   Sign out and back in, confirm **Accounts** appears in the navigation, then set `AUTH_ALLOW_SIGNUP=false` and restart the server. Create all subsequent users from `/accounts`. Public signup is enforced server-side via Better Auth's `disableSignUp` option, and no default credentials are shipped.
+
+5. **Send a development test uplink**
+
+   With the dev server running and `TTN_WEBHOOK_SECRET` set in `.env.local`:
 
    ```bash
-   pnpm dev
+   pnpm test:uplink
    ```
 
-Public signup is enforced on the server by Better Auth's `disableSignUp` option. Hiding the button is not the security control. No credentials or default passwords are shipped. Once the first administrator exists, create all subsequent accounts from `/accounts`; there is no need to re-enable public signup.
+   Override the target URL or device ID if needed:
 
-## Neon and migrations
+   ```bash
+   TEST_UPLINK_URL=https://your-preview.example TEST_DEVICE_ID=node-02 pnpm test:uplink
+   ```
 
-1. Create a project at Neon and copy its pooled PostgreSQL connection string.
-2. Set `DATABASE_URL` in `.env.local` and in the deployment environment.
-3. Apply migrations with `pnpm db:migrate`.
-4. Use `pnpm db:studio` for local database inspection if needed.
+---
 
-If migration `0003_device_readings_lookup` has not yet been applied, its index build can block writes to `ttn_uplinks` while it runs; schedule it accordingly on an active deployment.
+## Database Schema & Migrations
 
 The checked-in schema includes:
+- **Better Auth tables** (`src/db/auth-schema.ts`): `user`, `session`, `account`, `verification`, `apikey`, `rate_limit` (generated by the Better Auth CLI with admin role/ban/impersonation fields).
+- **`ttn_uplinks`**: Normalized uplink metadata, deterministic `deduplication_id`, `decoded_payload`, and mandatory full `raw_payload` JSONB.
+- **`ttn_gateway_receptions`**: Every `rx_metadata[]` entry keyed idempotently by `(uplink_id, reception_index)` with untouched `raw_metadata`.
+- **`device_inventory`**: Administrator-managed metadata, reporting expectations (`expected_interval_seconds`, `allowed_missed_intervals`), and `maintenance` flag keyed by `(application_id, device_id)`.
+- **`device_share_links`**: SHA-256 `token_hash` mapped to `(owner_id, application_id, device_id)`.
+- **`ttn_ingestion_hourly`**: Best-effort UTC hourly outcome counters (`accepted`, `duplicates`, `invalid`, `failures`) and `observed_at` start timestamp.
 
-- Better Auth's officially generated `user`, `session`, `account`, `verification`, `apikey`, and `rate_limit` tables. The admin plugin adds the official role, ban-state, and impersonation fields.
-- `ttn_uplinks`, including normalized fields, the dedupe key, decoded JSON, and mandatory full `raw_payload` JSONB.
-- `ttn_gateway_receptions`, including every `rx_metadata[]` item and its untouched metadata JSON.
-- `device_inventory`, with optional metadata and reporting expectations keyed by application and device.
-- `device_share_links`, with a token hash per account, application, and device.
-- `ttn_ingestion_hourly`, with best-effort request outcome counters and their actual observation start.
+> **Active deployment note**: Migrations `0003_device_readings_lookup` and `0005_field_operations` create indexes on `ttn_uplinks`, which can block telemetry writes while building. Schedule migrations appropriately on active deployments.
 
-When Better Auth is upgraded or schema-affecting auth options change, regenerate its schema and then generate a Drizzle migration:
+When upgrading Better Auth or changing schema-affecting auth options, regenerate the auth schema and migration (keeping `src/lib/auth.cli.ts` synchronized with `src/lib/auth.ts`):
 
 ```bash
 pnpm auth:schema
@@ -140,237 +405,23 @@ pnpm db:generate
 pnpm db:migrate
 ```
 
-`src/lib/auth.cli.ts` is the official CLI's schema-generation companion. It exists because the Better Auth CLI cannot evaluate Next's `server-only` guard. Runtime authentication remains in `src/lib/auth.ts`; keep schema-affecting options synchronized. `src/db/auth-schema.ts` was generated by the pinned Better Auth CLI rather than handwritten.
-
-## Configure The Things Network
-
-In the TTN Console:
-
-```text
-Applications
-→ select the application
-→ Integrations
-→ Webhooks
-→ Add Webhook
-→ Custom Webhook
-```
-
-Configure:
-
-```text
-Format: JSON
-Base URL: https://YOUR-DOMAIN
-Uplink Message Path: /api/ttn/webhook
-```
-
-Add this header:
-
-```text
-X-TTN-Webhook-Secret: <the exact TTN_WEBHOOK_SECRET value>
-```
-
-Enable **Uplink Messages** initially. The endpoint is publicly reachable because TTN is a machine caller, but returns `401` unless the constant-time server-side secret check succeeds. Do not add a Better Auth cookie or expose the webhook secret to browser code.
-
-Leave **Filter event data** empty so TTN sends the complete uplink envelope. If filtering is required, include all of these paths:
-
-```text
-up.end_device_ids
-up.correlation_ids
-up.received_at
-up.uplink_message
-```
-
-The endpoint requires `end_device_ids` to associate telemetry with the correct device and `uplink_message` for the radio and sensor data. Selecting only `up.uplink_message` causes a `400 Invalid TTN uplink` response. Validation failures include field paths in the response and application logs so webhook configuration errors can be diagnosed without logging payload values.
-
-When TTN omits `decoded_payload`, the monitor decodes Base64 `frm_payload` on FPort 10 using the weather-station format: version 3 (44 bytes, including DS3231 RTC), version 4 (34 bytes), and version 5 (36 bytes, including CJMCU-9808 temperature). Sensor validity flags control which measurements are returned, and unavailable readings produce decoder warnings in the inspector. Existing TTN decoded output and the original request are preserved. The same fallback applies to previously stored raw-only uplinks in lists, device readings, details, and exports; no database backfill is required. Unsupported or malformed payloads remain available as raw data without fabricated readings. Uplink tables display the receive date and time in the viewer's local timezone.
-
-## Send a development uplink
-
-Start the app, ensure `TTN_WEBHOOK_SECRET` is present in `.env.local`, then run:
-
-```bash
-pnpm test:uplink
-```
-
-The script posts a fresh correlation ID, two gateway receptions, and realistic sensor readings to `http://localhost:3000/api/ttn/webhook`. Override the target or device with:
-
-```bash
-TEST_UPLINK_URL=https://your-preview.example TEST_DEVICE_ID=node-02 pnpm test:uplink
-```
-
-There is intentionally no public fake-data endpoint.
-
-## Deduplication strategy
-
-Every uplink receives a deterministic SHA-256 identifier:
-
-1. When TTN supplies `correlation_ids`, the ID hashes the application, device, and sorted unique correlation IDs.
-2. If correlation IDs are absent, the fallback hashes application ID, device ID, frame counter, TTN receive timestamp, and frame payload.
-
-This blocks byte-equivalent retries without treating frame counter alone as unique (frame counters can reset). A unique database index is the final concurrency guard. Duplicate delivery still returns `200`, which stops further TTN retries.
-
-Gateway writes are independently idempotent on `(uplink_id, reception_index)`. If the main row commits but a gateway insert fails, TTN receives `500`; its retry finds the existing uplink and repairs any missing reception rows without duplicating successful ones. The untouched gateway metadata also remains recoverable from `raw_payload`.
-
-## Live polling and pagination
-
-The initial feed loads the newest 50 rows. Active feeds request only:
-
-```text
-GET /api/uplinks?afterId=<latest-known-id>
-```
-
-Forward pages are read in ascending ID order internally so a burst larger than one page cannot create a cursor gap; results are presented newest-first. The client immediately drains additional forward pages before waiting another second. Pausing stops requests, not ingestion. Resuming continues from the last committed ID. Older history uses `beforeId`, never `OFFSET`.
-
-Device dropdown and search predicates are combined and applied to initial data, historical pagination, and live polling. The exact device and search text are stored in `?device=` and `?q=` for bookmarkable views. The browser caps its rendered history at 1,000 rows; the database remains complete.
-
-If any telemetry request returns `401`, polling stops and the browser returns to `/login`.
-
-## API access policy
-
-| Route | Access |
-|---|---|
-| `POST /api/ttn/webhook` | TTN webhook secret only |
-| `/api/auth/*` | Better Auth handlers; API key management requires a session |
-| `GET /api/uplinks` | Better Auth session required |
-| `GET /api/uplinks/[id]` | Better Auth session required; includes raw TTN JSON |
-| `GET /api/uplink-exports` | Better Auth session required; bounded JSON array download |
-| `GET /api/devices` | Better Auth session or device API key required |
-| `GET /api/devices/[deviceId]` | Better Auth session required |
-| `GET /api/devices/[deviceId]/history` | Better Auth session required; unified sensor history across LoRaWAN sessions |
-| `GET /api/devices/[deviceId]/readings` | Better Auth session or device API key required; latest and historical status and decoded readings |
-| `GET /api/devices/[deviceId]/share-link` | Better Auth session required to check the link owned by the account |
-| `POST`, `DELETE /api/devices/[deviceId]/share-link` | Same-origin Better Auth session required to generate, replace, or revoke the account’s link |
-| `GET /api/shared/devices/[token]` | Public JSON link for one application and device |
-| `GET /api/stats` | Better Auth session required |
-| `GET /api/fleet`, `GET /api/alerts` | Better Auth session required; bounded fleet status and current issues |
-| `POST /api/fleet`, `PATCH /api/fleet/[id]` | Same-origin Better Auth administrator required |
-| `GET /api/gateways`, `GET /api/gateways/[gatewayId]` | Better Auth session required; paginated reception evidence |
-| `GET /api/research`, `GET /api/research/export` | Better Auth session required; bounded comparison and CSV |
-| `GET /api/ingestion-health`, `GET /api/openapi/field-operations` | Better Auth session required |
-| `GET`, `POST`, `PATCH`, `DELETE /api/admin/users` | Better Auth administrator required |
-| `/`, `/devices`, `/devices/*` | Server-validated Better Auth session required |
-| `/accounts` | Server-validated Better Auth administrator required |
-| `/login` | Public; authenticated users redirect to `/` |
-
-Each route enforces the access rules above. Device discovery and the readings API are the two endpoints that accept API keys. When an `Authorization` header is supplied to either endpoint, it must contain a valid API key even if a session cookie is also present. Account administration is independently gated by `requireApiAdmin`, and Better Auth checks the admin permission again when its admin-plugin APIs run. The shared checks in `src/lib/require-session.ts` remain the extension point for future Engineer and Viewer permissions.
-
-### Device readings API
-
-`GET /api/devices/{deviceId}/readings` returns a device's latest reading and inferred online status together with a page of historical readings. Use `GET /api/devices` to discover device IDs. Both endpoints accept a Better Auth session or a user-owned API key; neither accepts the TTN webhook secret. Apply the latest database migrations with `pnpm db:migrate` before deploying, to add the API key table and historical lookup index.
-
-Open **API docs** in the dashboard navigation to create and revoke your own keys, select a device, send a request using your current session, inspect the response, copy a curl example, or download the OpenAPI contract. On small screens, **API documentation** is available from the account menu. The Better Auth API key plugin stores a hash, displays the full key only when it is created, and expires keys after 90 days. Save the key in a secure location when it is displayed. Keys stop working when revoked, expired, or their owner is deleted or actively banned; they cannot act as browser or administrator sessions.
-
-For a command-line client, create a key in **API docs** and paste it at the prompt. The key is not echoed or placed in shell history:
-
-```bash
-export LORANOC_URL="http://localhost:3000"
-printf 'API key: '
-read -rs LORANOC_API_KEY
-printf '\n'
-
-# Discover device IDs.
-curl --fail-with-body --silent --show-error \
-  --header "Authorization: Bearer $LORANOC_API_KEY" "$LORANOC_URL/api/devices"
-
-# Current status and latest reading; the response also includes one history item.
-curl --fail-with-body --silent --show-error --header "Authorization: Bearer $LORANOC_API_KEY" \
-  "$LORANOC_URL/api/devices/uhi-node-01/readings?limit=1"
-
-# A historical snapshot and a page of readings in a date range.
-curl --fail-with-body --silent --show-error --header "Authorization: Bearer $LORANOC_API_KEY" --get \
-  --data-urlencode 'at=2026-09-12T12:00:00Z' \
-  --data-urlencode 'since=2026-09-01T00:00:00Z' \
-  --data-urlencode 'until=2026-09-12T12:00:00Z' \
-  --data-urlencode 'limit=50' \
-  "$LORANOC_URL/api/devices/uhi-node-01/readings"
-
-unset LORANOC_API_KEY # when finished
-```
-
-The parameters are:
-
-- `at` — optional ISO 8601 timestamp with timezone, no later than the current time. Defaults to the request time. The snapshot includes only uplinks received by the application on or before this time.
-- `since`, `until` — optional inclusive ISO 8601 timestamps with timezone, applied to history only using TTN's receive time, or the application receive time when TTN's is absent. `since` must be no later than `until`.
-- `limit` — history page size, 1–100; defaults to 50.
-- `beforeId` — positive uplink ID cursor returned by a previous page. IDs are decimal strings; pass them without converting to JavaScript numbers.
-
-The response's `asOf` anchors the snapshot. `status.state` is `online` when the application received an uplink less than `status.onlineWindowSeconds` before `asOf`, `offline` otherwise, or `unknown` when the device has no reading by that time. The window uses the registered interval multiplied by allowed missed intervals, with a 300-second default for unconfigured devices. This is inferred from received uplinks, not a stored connectivity log or proof that the device was powered on. `latest` is the most recent uplink received by `asOf`, regardless of the history date filters and cursor. It is `null` for an `unknown` snapshot. A device with no stored uplinks returns `404`.
-
-`history.items` includes uplinks across all LoRaWAN sessions, ordered by descending uplink ID; receive timestamps can be out of order. Each item's `decodedPayload` preserves the full available decoded JSON, including sensor validity and other status fields; it can be `null` when the payload cannot be decoded. For FPort 10 weather-station records with no stored decoded payload, the version 3–5 fallback decoder is applied. The application receive timestamp is available as `serverReceivedAt`, and `receivedAt` is TTN's timestamp with the same fallback used by the filters.
-
-When `history.hasMore` is true, request the next page with `beforeId=history.nextBeforeId`, retaining the same date filters and setting `at` to the first response's `asOf` to retain the same time cutoff. Concurrent commits or deletions can still change the stored results. `nextBeforeId` is `null` on the last page. The endpoint returns `400` for invalid parameters, `401` for missing or invalid credentials, and `500` for database failures using `application/problem+json`; all responses are non-cacheable. See the complete [OpenAPI contract](docs/device-readings.openapi.yml) for schemas and examples. The existing `/api` contract is additive; future breaking changes will use a new versioned base path. API-key requests do not have a built-in per-key rate limit; deployments should apply per-key or per-IP limits at the edge.
-
-### Public JSON link for the latest reading
-
-Sign in, open a node that has sent an uplink from **Devices**, and choose **Share latest reading → Generate JSON link**. Copy the URL when it appears. Anyone with the URL can call it with a plain HTTP GET from a browser or a script.
-
-```bash
-curl --fail-with-body "$LORANOC_SHARE_URL"
-```
-
-The JSON contains `deviceId`, `applicationId`, `asOf`, inferred connectivity `status`, and a `latest` reading with receive times, signal measurements, and decoded sensor values. Each request reads the most recent stored uplink for that application and device. If the node's readings are cleared, `latest` is `null` until another uplink arrives.
-
-Each account can have one active link per application and device. The full URL is shown at generation. **Replace link** issues a new URL, and **Revoke link** removes access. A replaced or revoked URL returns `404`. Apply migration `0006_device_share_links` with `pnpm db:migrate` before using the feature.
-
-### Device sensor history
-
-Device pages plot numeric sensor measurements as a unified time series across all LoRaWAN sessions. Instead of splitting measurements by session identifier or frame-counter resets, uplinks are ordered chronologically on a continuous receive-time axis.
-
-The graphs include temperature (including CJMCU-9808), humidity, pressure, solar radiation, wind speed, acceleration, gyroscope measurements, and other numeric decoded fields. Each trace uses its own engineering units and receive-time axis. Silence longer than the adaptive inactivity threshold (3× the median uplink interval, with a 5-minute minimum) or invalid/missing readings break the trace into unconnected blank gaps, zero remains a valid measurement, and nonnumeric metadata such as RTC timestamps is excluded. Isolated readings flanked by offline gaps or invalid readings render as discrete dots. Hover or touch a graph, or use its keyboard-accessible reading slider, to inspect the timestamp, frame counter, and value. Minimum and maximum values describe the displayed readings only.
-
-Choose a quick time-window preset (`24h`, `7d`, `30d`, or `All`), optionally apply custom local start/end dates, and filter by measurement type. History refreshes every 30 seconds while auto-refresh is enabled. Each history page contains up to 2,000 uplinks and 64 distinct numeric fields, and earlier/newer controls page through longer histories without downsampling. The displayed count and receive-time range describe the current page alongside total stored uplinks for the device.
-
-`GET /api/devices/[deviceId]/history` accepts optional `since` and `until` (inclusive ISO timestamps with timezone) and `beforeId` (an uplink cursor). Responses include device-wide summary bounds (`asOf`, `firstSeen`, `lastSeen`, `totalUplinks`), metric definitions, chronological measurement points, and pagination metadata, with `Cache-Control: no-store`. Raw-only payloads use the same version 3–5 decoder as the uplink feed.
-
-## Account roles and management
-
-The Better Auth admin plugin provides two platform roles:
-
-- `admin` — access to all telemetry plus `/accounts`, where the administrator can create users, change roles, and delete users.
-- `user` — access to all authenticated telemetry, devices, gateway metadata, sensor data, and raw TTN requests; no account-management access.
-
-New users created through public registration or the account-management page default to `user` unless an administrator explicitly selects `admin`. The management workflow prevents an administrator from deleting or demoting their own account and prevents deleting or demoting the final administrator. The same last-admin checks also run in Better Auth database hooks as a safeguard around direct admin-plugin mutations.
-
-Account deletion is permanent and cascades to that user's Better Auth sessions and credential account. It does not delete TTN telemetry. Administrators should send temporary passwords through an approved secure channel; passwords and session tokens are never written to application logs.
-
-## API parameters
-
-`GET /api/uplinks` accepts:
-
-- `deviceId` — exact device filter
-- `applicationId` — application scope; an explicit empty value selects unspecified applications
-- `search` — device-ID substring, combined with `deviceId`
-- `limit` — 1–100, default 50
-- `afterId` — incremental forward cursor
-- `beforeId` — historical backward cursor
-
-`afterId` and `beforeId` cannot be combined. The list response deliberately excludes `raw_payload`. Open a row to request the protected detail endpoint.
-
-`GET /api/uplink-exports` accepts the same `deviceId` and `search` filters plus exactly one export scope:
-
-- `mode=duration&durationHours=<1–2160>` — rolling time window; rejected with `422` if more than 10,000 rows match
-- `mode=count&count=<1–10000>` — latest matching records
-
-The response is a chronological JSON array of normalized uplinks with decoded payloads, DR, channel, frequency, SF, and bandwidth. It is sent with `Content-Disposition: attachment`, remains protected by the Better Auth session, and is never cached. The contract is documented in `docs/uplink-export.openapi.yml`.
-
-Each export is capped at 10,000 rows to bound database, server-memory, and download costs. Production deployments with public users should also apply a per-session or per-IP edge rate limit to `/api/uplink-exports`; a deployment-level rejection should use `429` with `Retry-After` as documented in the OpenAPI contract.
-
-## Security notes
-
-- Database, Better Auth, and TTN secrets are imported only by server modules and never use `NEXT_PUBLIC_` names.
-- Telemetry pages validate sessions before querying data; telemetry APIs do not rely on middleware.
-- Better Auth registration is disabled by default, sessions are database backed, and auth rate limits are database backed for serverless consistency.
-- The Better Auth API key plugin hashes device keys, scopes them to device discovery and readings, and checks that the owner still exists and is not actively banned.
-- Better Auth's admin plugin owns role-aware account mutations. The account page and its API are hidden from regular users and enforced server-side with `403` responses.
-- Account mutations require a same-origin browser request, are validated with Zod, and expose only safe user fields in list responses.
-- Webhook comparison hashes both values before `timingSafeEqual`; secrets are never logged.
-- Request bodies are size limited, known structures are validated with Zod, and unknown TTN fields remain preserved.
-- Drizzle parameterizes device IDs, cursors, and search input. No user input is interpolated into SQL.
-- React renders payload text without `dangerouslySetInnerHTML`; raw JSON is escaped in `<pre>` elements.
-- Security headers include CSP, HSTS, clickjacking protection, MIME-sniffing protection, referrer policy, and a restrictive permissions policy.
-- All telemetry responses have `Cache-Control: no-store`.
-
-## Tests and quality checks
+---
+
+## Security Notes
+
+- All secrets are server-only (`import "server-only"`) and validated at startup by Zod (`src/lib/env.ts`); no secret uses `NEXT_PUBLIC_`.
+- Pages and API routes independently validate Better Auth sessions/roles without relying solely on middleware.
+- Better Auth sessions are database-backed (7-day expiry, 24-hour update window) with database-backed rate limiting (100 req/min general; 5/min `/sign-in/email`; 3/min `/sign-up/email`), CSRF/origin checks, and `useSecureCookies` on HTTPS origins.
+- API keys (`loranoc_`) and public share tokens are stored only as hashes; every request re-verifies that the owning user exists and is not actively banned.
+- All state-changing browser APIs (`/api/admin/users`, `/api/fleet`, `/api/devices/[deviceId]/share-link`) verify a same-origin `Origin` header.
+- Webhook secret verification hashes both values with SHA-256 before `crypto.timingSafeEqual`; secrets are never logged.
+- Request payloads are size-capped (`1 MiB` for webhooks, `16 KiB` for inventory forms) and validated with Zod while preserving unknown TTN fields.
+- All SQL queries are parameterized via Drizzle ORM; React renders JSON safely in `<pre>` blocks without `dangerouslySetInnerHTML`; CSV exports neutralize spreadsheet formulas.
+- Security headers configured in `next.config.ts`: `Strict-Transport-Security`, `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` (`no-referrer` on public share links), `Permissions-Policy`, `poweredByHeader: false`, and `Cache-Control: no-store` on `/api/*`.
+
+---
+
+## Tests, Quality Checks & Deployment
 
 ```bash
 pnpm test
@@ -379,47 +430,31 @@ pnpm lint
 pnpm build
 ```
 
-The test suite covers optional TTN structures, arbitrary decoded fields, strongest-gateway selection, multi-gateway ingestion, malformed payloads, dedupe behavior, webhook secrets, machine-only webhook acceptance, authenticated raw payload access, unauthenticated API rejection, page session gates, account-role authorization, same-origin admin mutations, safe account-list output, and polling session expiration detection.
+The Vitest suite (`tests/`) covers TTN parsing/validation, FPort 10 v3–v5 decoding and warnings, deduplication, webhook auth/route handling, AS923 radio mapping and distribution UI, sensor formatting and unified history charts, device activity status, bounded uplink exports, API keys and device readings API, public share links, fleet/alerts/gateways/research/ingestion-health data & UI, admin access & last-admin safeguards, OpenAPI downloads, and session expiration handling.
 
-Database integration requires a configured Neon database. Before production, also run a smoke test with a real Better Auth account and the test-uplink script against the deployed environment.
+### Deploy to Vercel
 
-## Deploy to Vercel
+1. Import the repository into Vercel (Next.js and pnpm are auto-detected from `packageManager` and `pnpm-lock.yaml`).
+2. Configure `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `TTN_WEBHOOK_SECRET`, and `AUTH_ALLOW_SIGNUP` (`false` in production, with `BETTER_AUTH_URL` set to your production HTTPS origin).
+3. Run `pnpm db:migrate` against the production Neon branch as an explicit release step before directing TTN traffic.
+4. Deploy, sign in, verify with `pnpm test:uplink` against the deployed URL, and point your TTN Custom Webhook to `https://<your-domain>/api/ttn/webhook`.
 
-1. Import this repository into Vercel. Vercel detects Next.js and pnpm from `packageManager` and `pnpm-lock.yaml`.
-2. Add these variables to Production and the appropriate Preview environments:
-
-   ```text
-   DATABASE_URL
-   BETTER_AUTH_SECRET
-   BETTER_AUTH_URL
-   TTN_WEBHOOK_SECRET
-   AUTH_ALLOW_SIGNUP
-   ```
-
-3. Set production values:
-
-   ```env
-   BETTER_AUTH_URL=https://actual-production-domain.example
-   AUTH_ALLOW_SIGNUP=false
-   ```
-
-4. Run `pnpm db:migrate` against the production Neon branch before directing TTN traffic to the deployment.
-5. Deploy, sign in, send a test uplink, and then configure the TTN Custom Webhook with the final domain.
-
-Do not run schema generation automatically during every Vercel build. Migrations are reviewed artifacts and should be applied as an explicit release step.
+---
 
 ## Commands
 
 | Command | Purpose |
 |---|---|
-| `pnpm dev` | Start the local Next.js server |
-| `pnpm build` | Build the production application |
-| `pnpm start` | Run the production build |
-| `pnpm test` | Run Vitest |
-| `pnpm test:uplink` | Send a realistic TTN uplink |
-| `pnpm typecheck` | Run strict TypeScript checks |
+| `pnpm dev` | Start the local Next.js development server |
+| `pnpm build` | Build the production application (`next build --webpack`) |
+| `pnpm start` | Start the production build |
+| `pnpm test` | Run the Vitest test suite once |
+| `pnpm test:watch` | Run Vitest in watch mode |
+| `pnpm test:uplink` | Send a realistic multi-gateway test uplink to `/api/ttn/webhook` |
+| `pnpm typecheck` | Run strict TypeScript type checking (`tsc --noEmit`) |
 | `pnpm lint` | Run ESLint |
-| `pnpm auth:schema` | Regenerate the official Better Auth Drizzle schema |
-| `pnpm db:generate` | Generate a Drizzle migration |
-| `pnpm db:migrate` | Apply Drizzle migrations |
+| `pnpm auth:schema` | Regenerate `src/db/auth-schema.ts` via the Better Auth CLI |
+| `pnpm auth:secret` | Generate a random Better Auth secret |
+| `pnpm db:generate` | Generate a Drizzle migration from schema changes |
+| `pnpm db:migrate` | Apply checked-in Drizzle migrations to Neon |
 | `pnpm db:studio` | Open Drizzle Studio |
