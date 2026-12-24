@@ -1,6 +1,6 @@
 # LoRaWAN Monitor
 
-A production-oriented, authenticated monitoring console for LoRaWAN uplinks delivered by The Things Network (TTN). The application receives custom-webhook requests, validates a machine secret, stores the complete request and normalized gateway receptions in Neon PostgreSQL, and exposes telemetry through Better Auth sessions and scoped device API keys.
+A production-oriented, authenticated monitoring console for LoRaWAN uplinks delivered by The Things Network (TTN). The application receives custom-webhook requests, validates a machine secret, stores the complete request and normalized gateway receptions in Neon PostgreSQL, and exposes telemetry through Better Auth sessions, scoped device API keys, and optional public links for a node’s latest reading.
 
 ## Architecture
 
@@ -23,6 +23,7 @@ Human and machine authentication are deliberately separate:
 
 - Humans use Better Auth email/password sessions at `/api/auth/*`.
 - Device API clients can use a user-owned Better Auth API key for device discovery and readings.
+- Anyone with a public JSON link can read the latest uplink for the device and application selected by its owner.
 - TTN uses only `X-TTN-Webhook-Secret` at `/api/ttn/webhook`.
 - A Better Auth browser cookie never authorizes the TTN webhook, and a TTN secret never authorizes telemetry reads.
 
@@ -128,6 +129,7 @@ The checked-in schema includes:
 - `ttn_uplinks`, including normalized fields, the dedupe key, decoded JSON, and mandatory full `raw_payload` JSONB.
 - `ttn_gateway_receptions`, including every `rx_metadata[]` item and its untouched metadata JSON.
 - `device_inventory`, with optional metadata and reporting expectations keyed by application and device.
+- `device_share_links`, with a token hash per account, application, and device.
 - `ttn_ingestion_hourly`, with best-effort request outcome counters and their actual observation start.
 
 When Better Auth is upgraded or schema-affecting auth options change, regenerate its schema and then generate a Drizzle migration:
@@ -236,6 +238,9 @@ If any telemetry request returns `401`, polling stops and the browser returns to
 | `GET /api/devices/[deviceId]` | Better Auth session required |
 | `GET /api/devices/[deviceId]/history` | Better Auth session required; unified sensor history across LoRaWAN sessions |
 | `GET /api/devices/[deviceId]/readings` | Better Auth session or device API key required; latest and historical status and decoded readings |
+| `GET /api/devices/[deviceId]/share-link` | Better Auth session required to check the link owned by the account |
+| `POST`, `DELETE /api/devices/[deviceId]/share-link` | Same-origin Better Auth session required to generate, replace, or revoke the account’s link |
+| `GET /api/shared/devices/[token]` | Public JSON link for one application and device |
 | `GET /api/stats` | Better Auth session required |
 | `GET /api/fleet`, `GET /api/alerts` | Better Auth session required; bounded fleet status and current issues |
 | `POST /api/fleet`, `PATCH /api/fleet/[id]` | Same-origin Better Auth administrator required |
@@ -247,7 +252,7 @@ If any telemetry request returns `401`, polling stops and the browser returns to
 | `/accounts` | Server-validated Better Auth administrator required |
 | `/login` | Public; authenticated users redirect to `/` |
 
-Every telemetry API validates its credentials independently. Only the two device endpoints above accept API keys; all other telemetry and account-administration routes require their existing sessions. When an `Authorization` header is supplied to a device endpoint, it must contain a valid API key even if a session cookie is also present. Account administration is independently gated by `requireApiAdmin`, and Better Auth checks the admin permission again when its admin-plugin APIs run. The shared checks in `src/lib/require-session.ts` remain the extension point for future Engineer and Viewer permissions.
+Each route enforces the access rules above. Device discovery and the readings API are the two endpoints that accept API keys. When an `Authorization` header is supplied to either endpoint, it must contain a valid API key even if a session cookie is also present. Account administration is independently gated by `requireApiAdmin`, and Better Auth checks the admin permission again when its admin-plugin APIs run. The shared checks in `src/lib/require-session.ts` remain the extension point for future Engineer and Viewer permissions.
 
 ### Device readings API
 
@@ -294,6 +299,18 @@ The response's `asOf` anchors the snapshot. `status.state` is `online` when the 
 `history.items` includes uplinks across all LoRaWAN sessions, ordered by descending uplink ID; receive timestamps can be out of order. Each item's `decodedPayload` preserves the full available decoded JSON, including sensor validity and other status fields; it can be `null` when the payload cannot be decoded. For FPort 10 weather-station records with no stored decoded payload, the version 3–5 fallback decoder is applied. The application receive timestamp is available as `serverReceivedAt`, and `receivedAt` is TTN's timestamp with the same fallback used by the filters.
 
 When `history.hasMore` is true, request the next page with `beforeId=history.nextBeforeId`, retaining the same date filters and setting `at` to the first response's `asOf` to retain the same time cutoff. Concurrent commits or deletions can still change the stored results. `nextBeforeId` is `null` on the last page. The endpoint returns `400` for invalid parameters, `401` for missing or invalid credentials, and `500` for database failures using `application/problem+json`; all responses are non-cacheable. See the complete [OpenAPI contract](docs/device-readings.openapi.yml) for schemas and examples. The existing `/api` contract is additive; future breaking changes will use a new versioned base path. API-key requests do not have a built-in per-key rate limit; deployments should apply per-key or per-IP limits at the edge.
+
+### Public JSON link for the latest reading
+
+Sign in, open a node that has sent an uplink from **Devices**, and choose **Share latest reading → Generate JSON link**. Copy the URL when it appears. Anyone with the URL can call it with a plain HTTP GET from a browser or a script.
+
+```bash
+curl --fail-with-body "$LORANOC_SHARE_URL"
+```
+
+The JSON contains `deviceId`, `applicationId`, `asOf`, inferred connectivity `status`, and a `latest` reading with receive times, signal measurements, and decoded sensor values. Each request reads the most recent stored uplink for that application and device. If the node's readings are cleared, `latest` is `null` until another uplink arrives.
+
+Each account can have one active link per application and device. The full URL is shown at generation. **Replace link** issues a new URL, and **Revoke link** removes access. A replaced or revoked URL returns `404`. Apply migration `0006_device_share_links` with `pnpm db:migrate` before using the feature.
 
 ### Device sensor history
 

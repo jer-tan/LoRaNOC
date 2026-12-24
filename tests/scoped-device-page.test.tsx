@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OperationsError } from "@/lib/operations-error";
 
@@ -22,7 +22,8 @@ function uplink(applicationId: string) {
 describe("scoped device navigation", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ asOf: time, totalUplinks: 0, metrics: [], points: [], firstSeen: null, lastSeen: null, hasMore: false, nextBeforeId: null })));
+    vi.stubGlobal("fetch", vi.fn(async (path: string) => path.includes("/share-link?") ? Response.json({ active: false })
+      : Response.json({ asOf: time, totalUplinks: 0, metrics: [], points: [], firstSeen: null, lastSeen: null, hasMore: false, nextBeforeId: null })));
     mocks.stats.mockResolvedValue({ totalUplinks: 2, deviceCount: 2, lastUplinkAt: time, recentGateway: "gw" });
     mocks.devices.mockResolvedValue([]);
     mocks.uplinks.mockImplementation(async ({ applicationId }: { applicationId: string }) => ({ items: [uplink(applicationId)], hasMore: false, nextAfterId: "2", nextBeforeId: "1" }));
@@ -46,5 +47,39 @@ describe("scoped device navigation", () => {
     mocks.uplinks.mockRejectedValue(new OperationsError(409, "ambiguous-device", "Select an application for this device."));
     render(await DashboardPage({ searchParams: Promise.resolve({ device: "shared-node" }) }));
     expect(screen.getByRole("link", { name: "Open devices" }).getAttribute("href")).toBe("/devices");
+  });
+
+  it("generates, copies, and revokes a link from the selected application's device page", async () => {
+    const endpoint = "/api/devices/shared-node/share-link?applicationId=app-b";
+    const url = "https://monitor.example/api/shared/devices/0123456789abcdefghijklmnopqrstuvwxyzABCDEFG";
+    const baseFetch = globalThis.fetch;
+    const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === endpoint && init?.method === "POST") return Response.json({ active: true, url }, { status: 201 });
+      if (path === endpoint && init?.method === "DELETE") return Response.json({ active: false });
+      return baseFetch(path, init);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const clipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { value: clipboard, configurable: true });
+
+    try {
+      render(await DevicePage({ params: Promise.resolve({ deviceId: "shared-node" }), searchParams: Promise.resolve({ applicationId: "app-b" }) }));
+      const generate = screen.getByRole<HTMLButtonElement>("button", { name: "Generate JSON link" });
+      await waitFor(() => expect(generate.disabled).toBe(false));
+      fireEvent.click(generate);
+      const openJson = await screen.findByRole("link", { name: "Open JSON" });
+      expect(openJson.getAttribute("href")).toBe(url);
+      fireEvent.click(screen.getByRole("button", { name: "Copy URL" }));
+      await waitFor(() => expect(clipboard.writeText).toHaveBeenCalledWith(url));
+      fireEvent.click(screen.getByRole("button", { name: "Revoke link" }));
+      await screen.findByText("Link revoked.");
+      expect(screen.queryByRole("link", { name: "Open JSON" })).toBeNull();
+      expect(fetchMock).toHaveBeenCalledWith(endpoint, { method: "POST" });
+      expect(fetchMock).toHaveBeenCalledWith(endpoint, { method: "DELETE" });
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
   });
 });

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { ZodError } from "zod";
+import type { AuthSession } from "@/lib/auth";
 import { requireApiSession } from "@/lib/require-session";
 import { isAdminRole } from "@/lib/roles";
 import { OperationsError } from "@/lib/operations-error";
@@ -18,20 +19,22 @@ export function operationProblem(request: Request, status: number, code: string,
   });
 }
 
-export async function operationsRoute(request: Request, work: () => Promise<Response>, admin = false) {
+export function requireSameOrigin(request: Request) {
+  const origin = request.headers.get("origin");
+  let sameOrigin = false;
+  try { sameOrigin = Boolean(origin && new URL(origin).origin === new URL(request.url).origin); } catch { /* Invalid origins have no browser authority. */ }
+  if (!sameOrigin) throw new OperationsError(403, "same-origin-required", "Use a same-origin browser request.");
+}
+
+export async function operationsRoute(request: Request, work: (session: AuthSession) => Promise<Response>, admin = false) {
   try {
     const session = await requireApiSession(request);
     if (!session) return operationProblem(request, 401, "authentication-required", "Sign in to continue.");
     if (admin) {
       if (!isAdminRole(session.user.role)) return operationProblem(request, 403, "administrator-required", "Administrator access is required.");
-      const origin = request.headers.get("origin");
-      let sameOrigin = false;
-      try { sameOrigin = Boolean(origin && new URL(origin).origin === new URL(request.url).origin); } catch { /* Invalid origins have no browser authority. */ }
-      if (!sameOrigin) {
-        return operationProblem(request, 403, "same-origin-required", "Use a same-origin browser request.");
-      }
+      requireSameOrigin(request);
     }
-    return await work();
+    return await work(session);
   } catch (error) {
     if (error instanceof ZodError) return operationProblem(request, 400, "invalid-parameters", "Check the supplied fields and filters.");
     if (error instanceof OperationsError) return operationProblem(request, error.status, error.code, error.message);

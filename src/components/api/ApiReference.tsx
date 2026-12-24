@@ -234,6 +234,11 @@ printf '\\n'`;
         <aside className="api-docs-aside" aria-label="API usage guide">
           <ApiKeyManagement />
 
+          <section className="panel api-guide-section" aria-labelledby="public-link-title">
+            <h2 id="public-link-title">Public JSON links</h2>
+            <p>Choose a device from <Link className="api-inline-link" href="/devices">Devices</Link> and use <strong>Share latest reading</strong>. An HTTP GET to that URL returns the device’s latest reading and status without a session or API key.</p>
+          </section>
+
           <section className="panel api-guide-section" aria-labelledby="operations-api-title">
             <h2 id="operations-api-title">Field operations APIs</h2>
             <p>Inventory, current alerts, gateway traffic, comparisons, and ingestion health use your signed-in session.</p>

@@ -13,6 +13,8 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
+import { user } from "./auth-schema";
+
 export const ttnUplinks = pgTable(
   "ttn_uplinks",
   {
@@ -100,6 +102,13 @@ export const deviceInventory = pgTable("device_inventory", {
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
 }, (table) => [uniqueIndex("device_inventory_identity_uidx").on(table.applicationId, table.deviceId)]);
+
+export const deviceShareLinks = pgTable("device_share_links", {
+  tokenHash: text("token_hash").primaryKey(),
+  ownerId: text("owner_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  applicationId: text("application_id").notNull(),
+  deviceId: text("device_id").notNull(),
+}, (table) => [uniqueIndex("device_share_links_owner_device_uidx").on(table.ownerId, table.applicationId, table.deviceId)]);
 
 export const ttnIngestionHourly = pgTable("ttn_ingestion_hourly", {
   bucket: timestamp("bucket", { withTimezone: true, mode: "date" }).primaryKey(),

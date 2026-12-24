@@ -43,6 +43,13 @@
       "when": 1793694313444,
       "tag": "0005_field_operations",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798042259956,
+      "tag": "0006_device_share_links",
+      "breakpoints": true
     }
   ]
 }

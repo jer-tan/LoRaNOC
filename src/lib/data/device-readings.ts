@@ -1,11 +1,12 @@
 import "server-only";
 
-import { and, desc, gte, lt, lte, sql } from "drizzle-orm";
+import { and, desc, gte, lt, lte, sql, type SQL } from "drizzle-orm";
 
 import { db } from "@/db";
 import { ttnUplinks } from "@/db/schema";
 import { isDeviceOnline } from "@/lib/device-status";
 import { getActivityPolicy, identityFilter, resolveDeviceIdentity } from "@/lib/device-identity";
+import type { DeviceIdentity } from "@/lib/operations-types";
 import { resolveDecodedPayload } from "@/lib/ttn/decoder";
 
 const receivedTime = sql<Date>`coalesce(${ttnUplinks.receivedAt}, ${ttnUplinks.serverReceivedAt})`;
@@ -40,6 +41,35 @@ function serializeReading(row: ReadingRow) {
   };
 }
 
+function selectLatestReading(filter: SQL | undefined) {
+  return db.select(readingSelection).from(ttnUplinks)
+    .where(filter)
+    .orderBy(desc(ttnUplinks.serverReceivedAt), desc(ttnUplinks.id))
+    .limit(1);
+}
+
+function serializeSnapshot(deviceId: string, asOf: Date, latest: ReadingRow | undefined, onlineWindowSeconds: number) {
+  const lastReceivedAt = latest?.serverReceivedAt.toISOString() ?? null;
+  return {
+    deviceId,
+    asOf: asOf.toISOString(),
+    status: {
+      state: lastReceivedAt === null ? "unknown" : isDeviceOnline(lastReceivedAt, asOf.getTime(), onlineWindowSeconds * 1000) ? "online" : "offline",
+      lastReceivedAt,
+      onlineWindowSeconds,
+    },
+    latest: latest ? serializeReading(latest) : null,
+  };
+}
+
+export async function getLatestDeviceReading(identity: DeviceIdentity, asOf: Date) {
+  const [[latest], policy] = await Promise.all([
+    selectLatestReading(and(identityFilter(identity), lte(ttnUplinks.serverReceivedAt, asOf))),
+    getActivityPolicy(identity),
+  ]);
+  return { applicationId: identity.applicationId, ...serializeSnapshot(identity.deviceId, asOf, latest, policy.onlineWindowSeconds) };
+}
+
 export async function getDeviceReadings(input: {
   deviceId: string;
   applicationId?: string;
@@ -59,10 +89,7 @@ export async function getDeviceReadings(input: {
   if (input.beforeId) filters.push(lt(ttnUplinks.id, input.beforeId));
 
   const [[latest], rows] = await Promise.all([
-    db.select(readingSelection).from(ttnUplinks)
-      .where(snapshotFilter)
-      .orderBy(desc(ttnUplinks.serverReceivedAt), desc(ttnUplinks.id))
-      .limit(1),
+    selectLatestReading(snapshotFilter),
     db.select(readingSelection).from(ttnUplinks)
       .where(and(...filters))
       .orderBy(desc(ttnUplinks.id))
@@ -75,18 +102,10 @@ export async function getDeviceReadings(input: {
     if (!device) return null;
   }
 
-  const lastReceivedAt = latest?.serverReceivedAt.toISOString() ?? null;
   const page = rows.slice(0, input.limit);
   const hasMore = rows.length > input.limit;
   return {
-    deviceId: input.deviceId,
-    asOf: input.asOf.toISOString(),
-    status: {
-      state: lastReceivedAt === null ? "unknown" : isDeviceOnline(lastReceivedAt, input.asOf.getTime(), policy.onlineWindowSeconds * 1000) ? "online" : "offline",
-      lastReceivedAt,
-      onlineWindowSeconds: policy.onlineWindowSeconds,
-    },
-    latest: latest ? serializeReading(latest) : null,
+    ...serializeSnapshot(input.deviceId, input.asOf, latest, policy.onlineWindowSeconds),
     history: {
       items: page.map(serializeReading),
       hasMore,

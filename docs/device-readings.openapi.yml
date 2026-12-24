@@ -1,15 +1,16 @@
 openapi: 3.1.0
 info:
   title: LoRaNOC Device Readings API
-  version: 1.1.0
+  version: 1.2.0
   description: |
     Retrieve a device's inferred connectivity status, latest decoded reading,
     and a paginated history across LoRaWAN sessions. This is an additive
     contract under the existing /api base path. A future breaking revision
     will use a new versioned base path. Create a user-owned key in the API
     docs dashboard and send it as `Authorization: Bearer <key>`. Keys expire
-    after 90 days and authorize only these two device endpoints. Deployments
-    should apply per-key or per-IP rate limits at the edge.
+    after 90 days and authorize device discovery and readings. Signed-in users
+    can also share the latest reading for one device through a public URL.
+    Deployments should apply per-key or per-IP rate limits at the edge.
 servers:
   - url: /api
 paths:
@@ -247,7 +248,181 @@ paths:
                 status: 500
                 detail: The readings could not be loaded. Try again later.
                 instance: /api/devices/uhi-node-01/readings
+  /devices/{deviceId}/share-link:
+    parameters:
+      - name: deviceId
+        in: path
+        required: true
+        description: Exact device ID.
+        schema: { type: string, minLength: 1, maxLength: 255 }
+        example: uhi-node-01
+      - name: applicationId
+        in: query
+        required: true
+        allowEmptyValue: true
+        description: Exact application ID. Use applicationId= for uplinks without an application ID.
+        schema: { type: string, maxLength: 255 }
+        example: uhi-monitor
+    get:
+      operationId: getDeviceShareLinkStatus
+      summary: Check the signed-in account's link
+      security:
+        - SessionCookie: []
+        - SecureSessionCookie: []
+      responses:
+        "200": { $ref: "#/components/responses/DeviceShareLinkStatus" }
+        "400": { $ref: "#/components/responses/InvalidShareIdentity" }
+        "401": { $ref: "#/components/responses/ShareSessionRequired" }
+        "500": { $ref: "#/components/responses/ShareManagementFailed" }
+    post:
+      operationId: createDeviceShareLink
+      summary: Generate a public JSON link for the selected device
+      description: |
+        The device must have a stored uplink. The response displays the full
+        URL once. Creating a new link immediately replaces any existing link
+        for this account and device.
+      security:
+        - SessionCookie: []
+        - SecureSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ShareOrigin"
+      responses:
+        "201":
+          description: The new public JSON link.
+          headers:
+            Location:
+              description: The generated public URL.
+              schema: { type: string, format: uri }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [active, url]
+                properties:
+                  active: { type: boolean, const: true }
+                  url: { type: string, format: uri }
+              example:
+                active: true
+                url: "https://monitor.example/api/shared/devices/0123456789abcdefghijklmnopqrstuvwxyzABCDEFG"
+        "400": { $ref: "#/components/responses/InvalidShareIdentity" }
+        "401": { $ref: "#/components/responses/ShareSessionRequired" }
+        "403": { $ref: "#/components/responses/SameOriginRequired" }
+        "404":
+          description: No stored uplinks match the selected device and application.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "500": { $ref: "#/components/responses/ShareManagementFailed" }
+    delete:
+      operationId: revokeDeviceShareLink
+      summary: Revoke the signed-in account's link
+      security:
+        - SessionCookie: []
+        - SecureSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ShareOrigin"
+      responses:
+        "200": { $ref: "#/components/responses/DeviceShareLinkStatus", description: The account has no active link for this device. }
+        "400": { $ref: "#/components/responses/InvalidShareIdentity" }
+        "401": { $ref: "#/components/responses/ShareSessionRequired" }
+        "403": { $ref: "#/components/responses/SameOriginRequired" }
+        "500": { $ref: "#/components/responses/ShareManagementFailed" }
+  /shared/devices/{token}:
+    get:
+      operationId: getSharedLatestDeviceReading
+      summary: Read the latest uplink using a public JSON link
+      description: |
+        Send the URL as issued. The token identifies a single application and
+        device. A successful request returns the current snapshot. If the device's
+        uplinks are cleared while the link remains active, latest is null and
+        the connectivity state is unknown until another uplink arrives.
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: Opaque token from the generated URL.
+          schema: { type: string, pattern: "^[A-Za-z0-9_-]{43}$" }
+      responses:
+        "200":
+          description: Inferred status and the most recent stored uplink for the selected device.
+          headers:
+            Cache-Control:
+              description: Load the current reading on each request.
+              schema: { type: string, example: "private, no-store, max-age=0" }
+            Access-Control-Allow-Origin:
+              description: The URL can be read from other origins.
+              schema: { type: string, const: "*" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SharedLatestReading" }
+              example:
+                deviceId: uhi-node-01
+                applicationId: uhi-monitor
+                asOf: "2026-09-12T12:01:00.000Z"
+                status: { state: online, lastReceivedAt: "2026-09-12T12:00:00.000Z", onlineWindowSeconds: 300 }
+                latest:
+                  id: "42"
+                  applicationId: uhi-monitor
+                  receivedAt: "2026-09-12T11:59:59.000Z"
+                  serverReceivedAt: "2026-09-12T12:00:00.000Z"
+                  fCnt: "152"
+                  fPort: 10
+                  gatewayId: campus-gateway-01
+                  rssi: -82
+                  snr: 7.5
+                  decodedPayload: { sht45: { temperature_c: 31.4 } }
+        "404":
+          description: The link is invalid, replaced, revoked, or unavailable.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/SharedReadingProblem" }
+        "500":
+          description: The latest reading could not be loaded.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/SharedReadingProblem" }
 components:
+  parameters:
+    ShareOrigin:
+      name: Origin
+      in: header
+      required: true
+      description: The same origin as the LoRaNOC dashboard.
+      schema: { type: string, format: uri }
+  responses:
+    DeviceShareLinkStatus:
+      description: Whether the signed-in account has an active link for the device.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [active]
+            properties:
+              active: { type: boolean }
+          example: { active: false }
+    InvalidShareIdentity:
+      description: Supply a valid device ID and exactly one applicationId parameter.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    ShareSessionRequired:
+      description: A Better Auth session is required.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    SameOriginRequired:
+      description: A same-origin request is required to change a link.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    ShareManagementFailed:
+      description: The server could not load or update the link.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
   securitySchemes:
     BearerApiKey:
       type: http
@@ -329,6 +504,19 @@ components:
             300 seconds for an unconfigured device. This is the threshold
             used to derive state, including for historical snapshots.
           examples: [300, 1200]
+    SharedLatestReading:
+      type: object
+      additionalProperties: false
+      required: [deviceId, applicationId, asOf, status, latest]
+      properties:
+        deviceId: { type: string }
+        applicationId: { type: [string, "null"] }
+        asOf: { type: string, format: date-time }
+        status: { $ref: "#/components/schemas/DeviceStatus" }
+        latest:
+          anyOf:
+            - $ref: "#/components/schemas/Reading"
+            - type: "null"
     ReadingHistory:
       type: object
       additionalProperties: false
@@ -369,12 +557,18 @@ components:
             Complete available decoded JSON including sensor validity fields.
             For supported FPort 10 payloads a decoder is used when stored
             output is missing. Null when no decoded output is available.
-    Problem:
+    SharedReadingProblem:
       type: object
-      required: [type, title, status, detail, instance]
+      required: [type, title, status, detail]
       properties:
         type: { type: string, format: uri-reference }
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
-        instance: { type: string, format: uri-reference }
+    Problem:
+      allOf:
+        - $ref: "#/components/schemas/SharedReadingProblem"
+        - type: object
+          required: [instance]
+          properties:
+            instance: { type: string, format: uri-reference }

@@ -489,6 +489,7 @@ select.control:disabled, .role-select:disabled { cursor: not-allowed; }
 .api-key-description { display: grid; gap: 2px; min-width: 0; }
 .api-key-description strong { font-size: 12px; overflow-wrap: anywhere; }
 .api-key-description span, .api-key-description small { color: var(--signal-muted); font-size: 11px; }
+.device-share-heading { flex-wrap: wrap; }
 .api-status-list { margin: 12px 0 0; }
 .api-status-list div { display: grid; grid-template-columns: 40px 1fr; gap: 8px; padding: 8px 0; border-top: 1px solid var(--row-line); }
 .api-status-list dt { color: var(--signal-ink); font: 600 11px/1.5 "IBM Plex Mono", monospace; }

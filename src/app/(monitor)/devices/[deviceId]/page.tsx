@@ -9,6 +9,7 @@ import { LiveUplinkFeed } from "@/components/dashboard/LiveUplinkFeed";
 import { DeviceActivityProvider, DeviceOnlineStatus } from "@/components/devices/DeviceActivityStatus";
 import { DataRateDistribution } from "@/components/devices/DataRateDistribution";
 import { DeviceSensorHistory } from "@/components/devices/DeviceSensorHistory";
+import { DeviceShareLink } from "@/components/devices/DeviceShareLink";
 import { getDeviceDetail, getStats, listUplinks } from "@/lib/data/telemetry";
 import { getServerEnv } from "@/lib/env";
 import { formatExactTime, formatRelativeTime } from "@/lib/formatters/time";
@@ -52,6 +53,7 @@ export default async function DevicePage({ params, searchParams }: { params: Pro
         <div className="device-signal"><div className="metric-label"><RadioTower size={13} />Gateway</div><div className="metric-value compact">{device.gatewayId ?? "—"}</div></div>
       </section>
 
+      <DeviceShareLink deviceId={device.deviceId} applicationId={device.applicationId} />
       <DeviceSensorHistory key={JSON.stringify([device.applicationId, deviceId])} deviceId={deviceId} applicationId={device.applicationId ?? ""} />
 
       <div className="section-heading"><div className="section-title">Radio Distribution</div><div className="section-meta">AS923 · DR occurrence and channel occupancy</div></div>
